@@ -5,11 +5,18 @@ import { citationChipText, citationText, citedPath, isDocumentCitation } from "@
 export function VerifiedCitations({
   citations,
   overlay = false,
+  explained = false,
   loadedPaths,
   onOpenCited,
 }: {
   citations: Citation[];
   overlay?: boolean;
+  /**
+   * The answer is a model's explanation of the cited code. The chip then says
+   * what was explained, with no check mark and no "Verified": the lines are the
+   * ones the model was shown, and its wording was not checked against them.
+   */
+  explained?: boolean;
   /**
    * Paths loaded right now, when the caller knows. A file citation outside the
    * set (an older answer whose file was since removed) keeps its coordinates on
@@ -39,8 +46,10 @@ export function VerifiedCitations({
               data-loaded={loaded ? undefined : "false"}
               title={opens ? `Open ${citationText(c)}` : undefined}
             >
-              {loaded ? <Check className="size-3.5 shrink-0 text-ok" aria-hidden="true" /> : null}
-              <span className="cite-status">{loaded ? "Verified" : "Not loaded now"}</span>
+              {loaded && !explained ? <Check className="size-3.5 shrink-0 text-ok" aria-hidden="true" /> : null}
+              <span className="cite-status" data-testid="cite-status">
+                {!loaded ? "Not loaded now" : explained ? "Explained" : "Verified"}
+              </span>
               <span className="break-all font-mono text-[12px] text-fg">{chip}</span>
               {c.label ? <span className="text-[12px] text-muted">{c.label}</span> : null}
               <span className="sr-only">{citationText(c)}</span>

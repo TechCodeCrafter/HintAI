@@ -15,6 +15,7 @@ import {
   SILENCE,
   type SilenceKind,
   explainSilence,
+  notExplained,
   searchFailureSilence,
   silenceGuidance,
   transportSilence,
@@ -85,6 +86,64 @@ test("explainSilence names one cause, most actionable first", () => {
   // No composer, no error: still a specific sentence, never empty.
   assert.equal(explainSilence({ hitCount: 3, modelDeclined: true }), SILENCE.notStated);
   assert.equal(explainSilence({ hitCount: 3, local: { reason: "   " } }), SILENCE.notStated);
+});
+
+test("a question about code that was not explained says which code, and what stopped the explanation", () => {
+  const gaps = {
+    notCode: notExplained({ cause: "not-code", name: "withRetry" }),
+    noCode: notExplained({ cause: "no-code", name: "withRetry" }),
+    declined: notExplained({ cause: "declined", name: "withRetry", where: "src/exporter/retry.ts:3-17" }),
+    failed: notExplained({ cause: "failed", name: "withRetry" }),
+  };
+  assert.equal(
+    gaps.notCode.reason,
+    'The closest match is not code, so "withRetry" was not explained. Nothing found states what it does.',
+  );
+  assert.equal(
+    gaps.noCode.reason,
+    'The code for "withRetry" could not be read from the loaded files, so it was not explained. Nothing found states what it does.',
+  );
+  assert.equal(
+    gaps.declined.reason,
+    'The model read src/exporter/retry.ts:3-17 and gave no explanation of "withRetry". Nothing else found states what it does.',
+  );
+  assert.equal(
+    gaps.failed.reason,
+    'The model call that would have explained "withRetry" did not complete. Nothing found states what it does.',
+  );
+  const reasons = Object.values(gaps).map((gap) => gap.reason);
+  assert.equal(new Set(reasons).size, reasons.length);
+  for (const [name, gap] of Object.entries(gaps)) {
+    assert.equal(gap.kind, "not-explained", name);
+    assertReadable(gap.reason, name);
+  }
+  // A name with nothing in it, or far too much, still reads as a sentence.
+  assert.match(notExplained({ cause: "no-code", name: "  " }).reason, /^The code asked about could not be read/);
+  assert.ok(notExplained({ cause: "failed", name: "x".repeat(400) }).reason.length < 200);
+  assertReadable(notExplained({ cause: "declined", name: 'say "hi"', where: "a.ts:1" }).reason, "quoted name");
+
+  // Where it stands among the causes: after "nothing to search", "no match" and an unreachable
+  // model, which are more actionable, and ahead of the composer, which only looked for a line to cite.
+  const explain = { cause: "declined", name: "withRetry", where: "src/exporter/retry.ts:3-17" } as const;
+  const composer = { reason: "Found a related file, but nothing in it states this in words I can cite.", silence: "not-stated" as const };
+  assert.equal(explainSilence({ hitCount: 0, indexedChunks: 0, explain }), SILENCE.nothingIndexed);
+  assert.equal(explainSilence({ hitCount: 3, failFast: "weak", explain }), SILENCE.weakMatch);
+  assert.equal(explainSilence({ hitCount: 3, modelError: "timeout", explain, local: composer }).kind, "transport");
+  assert.deepEqual(explainSilence({ hitCount: 3, modelDeclined: true, explain, local: composer }), gaps.declined);
+  assert.deepEqual(explainSilence({ hitCount: 3, modelError: "timeout", modelDeclined: true, explain }), gaps.declined);
+  // Every other question is told what it always was.
+  assert.deepEqual(explainSilence({ hitCount: 3, modelDeclined: true, explain: null, local: composer }), {
+    kind: "not-stated",
+    reason: composer.reason,
+  });
+
+  // On the card: one line on what to do, and the reason under it.
+  const withHits = silenceGuidance({ reason: gaps.declined.reason, silence: gaps.declined.kind }, { hits: 3, skipped: 0 });
+  assert.equal(withHits?.headline, "No explanation of this code could be given. Check top hits.");
+  assert.equal(withHits?.detail, gaps.declined.reason);
+  const noHits = silenceGuidance({ reason: gaps.noCode.reason, silence: gaps.noCode.kind }, { hits: 0, skipped: 0 });
+  assert.equal(noHits?.headline, "No explanation of this code could be given. Rephrase, or add the file that declares it.");
+  assert.equal(productStateForSilence({ reason: gaps.declined.reason, silence: gaps.declined.kind }).code, "unsupported-answer");
 });
 
 test("a model failure reads as a sentence, never a raw token", () => {
@@ -335,7 +394,16 @@ test("a silent answer keeps its reason in history", () => {
 
 // What the Card tells the person to do next, by kind.
 
-const ALL_KINDS: SilenceKind[] = ["no-match", "weak-match", "not-stated", "unverified", "ambiguous", "index", "transport"];
+const ALL_KINDS: SilenceKind[] = [
+  "no-match",
+  "weak-match",
+  "not-stated",
+  "unverified",
+  "ambiguous",
+  "index",
+  "transport",
+  "not-explained",
+];
 const SOME = { hits: 3, skipped: 4 };
 const NONE = { hits: 0, skipped: 0 };
 

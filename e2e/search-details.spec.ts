@@ -57,6 +57,9 @@ test("switched on, the next question shows the index size, the stage and the top
   );
   await expect(panel.getByTestId("search-details-stage")).toHaveAttribute("data-stage", "localCard");
   await expect(panel.getByTestId("search-details-silence")).toHaveCount(0);
+  // "Why does that retry three times?" asks for a reason, not for a walk through code.
+  await expect(panel.getByTestId("search-details-intent")).toHaveAttribute("data-intent", "cite-or-silence");
+  await expect(panel.getByTestId("search-details-explain-window")).toHaveCount(0);
 
   const hits = panel.getByTestId("search-details-hit");
   await expect(hits).toHaveCount(details!.topHits.length);
@@ -75,6 +78,43 @@ test("switched on, the next question shows the index size, the stage and the top
     .locator(".answer-receipt")
     .evaluate((el) => el.scrollHeight - el.clientHeight);
   expect(clipped).toBeLessThanOrEqual(1);
+});
+
+test("a question asking what a function does is reported as explain-code, with where it is declared", async ({ page }) => {
+  await openCockpit(page);
+  await page.getByTestId("search-details-toggle").click();
+
+  await typeQuestion(page, "What does withRetry do?");
+  const intent = page.getByTestId("search-details").getByTestId("search-details-intent");
+  await expect(intent).toHaveAttribute("data-intent", "explain-code");
+  await expect(intent).toHaveText("explain-code (what-does): withRetry, function, declared in src/exporter/retry.ts");
+
+  // The whole function, read from the file with the parser loaded in the browser.
+  const row = page.getByTestId("search-details").getByTestId("search-details-explain-window");
+  await expect(row).toHaveAttribute("data-windows", "1");
+  const where = row.locator("span").first();
+  await expect(where).toHaveText(/^src\/exporter\/retry\.ts:\d+-\d+, withRetry, whole function, \d+ lines, from the syntax tree$/);
+  // The test model answers INSUFFICIENT to everything, so the explanation stage
+  // was given the function and got nothing to say. The panel says so, and the
+  // card is whatever the cited-line stages made of the question.
+  await expect(row).toHaveAttribute("data-outcome", "declined");
+  await expect(row.getByTestId("search-details-explain-outcome")).toHaveText(
+    "shown to the model, which returned nothing that can be said. The cited-line stages ran",
+  );
+  await expect(page.getByTestId("search-details").getByTestId("search-details-stage")).not.toHaveAttribute(
+    "data-stage",
+    "explain",
+  );
+  const [, first, last] = /:(\d+)-(\d+),/.exec((await where.textContent()) ?? "")!;
+  const source = await page.evaluate(() => {
+    const state = window.useMeetHint?.getState() as unknown as { pack: { files: { path: string; content: string }[] } };
+    return state.pack.files.find((file) => file.path === "src/exporter/retry.ts")?.content ?? "";
+  });
+  const lines = source.split("\n").slice(Number(first) - 1, Number(last));
+  expect(lines.some((line) => line.startsWith("export async function withRetry"))).toBe(true);
+  expect(lines.at(-1)).toBe("}");
+  // Longer than the 28-line chunk search ranked, or at least all of the function.
+  expect(lines.join("\n")).toContain("throw lastError");
 });
 
 test("a silent card shows the silence stage and its kind, in the overlay too", async ({ page }) => {

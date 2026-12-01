@@ -16,7 +16,7 @@ import { stillLoaded } from "@/lib/search/considered";
 import { currentWorkspaceId, defaultWorkspaceId } from "@/lib/auth/workspace";
 import { useAccountVaultReady } from "@/lib/auth/account-session";
 import { productState, productStateForSilence } from "@/lib/product-states";
-import { cardUsedEvidence } from "@/lib/search/answer-mode";
+import { EXPLAINED_NOTE, cardUsedEvidence, isExplainedAnswer } from "@/lib/search/answer-mode";
 import { telemetryFromCard } from "@/lib/search/answer-history";
 import { recordBetaEventOnce } from "@/lib/instrumentation/beta-telemetry";
 import { useMeetHint } from "@/lib/store";
@@ -163,6 +163,11 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
                   ) : null}
                 </div>
                 <AnswerSay text={card.say} />
+                {isExplainedAnswer(card.answerMode) ? (
+                  <p className="generated-note" data-testid="explained-note">
+                    {EXPLAINED_NOTE}
+                  </p>
+                ) : null}
                 {card.modelFallback ? (
                   <p className="generated-note" data-testid="model-fallback-note" title={card.modelFallback}>
                     {modelFallbackNote(card.modelFallback)}
@@ -186,6 +191,7 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
             <LexicalOnlyNote card={card} className="ml-2" />
             <VerifiedCitations
               citations={card.citations}
+              explained={isExplainedAnswer(card.answerMode)}
               loadedPaths={ready ? loadedPaths : undefined}
               onOpenCited={(cite) => {
                 if (cite.kind === "file") setOpenFile(cite.path);

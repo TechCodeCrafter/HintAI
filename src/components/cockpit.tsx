@@ -58,7 +58,13 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { SourcesExclusionAlert } from "@/components/sources-exclusion-alert";
 import { pathExcluded } from "@/lib/context/exclusions";
 import { isPdfSource } from "@/lib/context/types";
-import { cardUsedEvidence, isGeneratedAnswer, receiptKicker } from "@/lib/search/answer-mode";
+import {
+  EXPLAINED_NOTE,
+  cardUsedEvidence,
+  isExplainedAnswer,
+  isGeneratedAnswer,
+  receiptKicker,
+} from "@/lib/search/answer-mode";
 import { VerifiedCitations } from "@/components/verified-citations";
 import { ConsideredSources } from "@/components/considered-sources";
 import { stillLoaded } from "@/lib/search/considered";
@@ -1945,6 +1951,7 @@ function CardPane({
       <VerifiedCitations
         citations={card.citations}
         overlay={overlay}
+        explained={isExplainedAnswer(card.answerMode)}
         // While the space is still loading, "not loaded" would be a guess.
         loadedPaths={searchReady ? loadedPaths : undefined}
         onOpenCited={onOpenCited}
@@ -2017,15 +2024,22 @@ function CardPane({
                       <AnswerSay text={card.say} className={sayClamped ? "line-clamp-2" : undefined} />
                     ) : null}
                     <p className="text-xs text-muted" data-testid="answer-confidence">
-                      {card?.flightTier === "grounded"
-                        ? "High confidence"
-                        : card?.flightTier === "synthesis"
-                          ? "Synthesized"
-                          : card?.flightTier === "localCard"
-                            ? "From your files"
-                            : "Supported"}
+                      {isExplainedAnswer(card?.answerMode)
+                        ? "Model explanation"
+                        : card?.flightTier === "grounded"
+                          ? "High confidence"
+                          : card?.flightTier === "synthesis"
+                            ? "Synthesized"
+                            : card?.flightTier === "localCard"
+                              ? "From your files"
+                              : "Supported"}
                       {card?.citations?.length ? ` · ${card.citations.length} source${card.citations.length === 1 ? "" : "s"}` : ""}
                     </p>
+                    {isExplainedAnswer(card?.answerMode) ? (
+                      <p className="generated-note" data-testid="explained-note">
+                        {EXPLAINED_NOTE}
+                      </p>
+                    ) : null}
                     {card?.modelFallback ? (
                       <p className="generated-note" data-testid="model-fallback-note" title={card.modelFallback}>
                         {modelFallbackNote(card.modelFallback)}

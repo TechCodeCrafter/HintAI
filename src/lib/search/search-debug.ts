@@ -19,7 +19,10 @@
 import { pathExcluded } from "../context/exclusions.ts";
 import { isSearchDebug } from "../debug.ts";
 import type { Hit, IndexedChunk, ScoreBoosts } from "../repo/types.ts";
-import type { AnswerTier } from "./answer-route.ts";
+import type { AnswerTier, ExplainStageReport } from "./answer-route.ts";
+import type { CodeWindow } from "./code-window.ts";
+import { classifyIntent, type QuestionIntent } from "./explain-intent.ts";
+import type { ExplainWindowSkip, ExplainWindows } from "./explain-window.ts";
 import { RETRIEVAL_WEIGHTS } from "./retrieval-weights.ts";
 import { namedCode, stemOf, tokenize } from "./retrieve.ts";
 import type { SilenceKind } from "./silence.ts";
@@ -30,7 +33,7 @@ export const SEARCH_DEBUG_TOP = 10;
 const KEEP = 20;
 
 /** The function that produced the card, or `silence` when none could. */
-export type SearchDebugStage = "localCard" | "generateAnswer" | "synthesizeAnswer" | "silence";
+export type SearchDebugStage = "localCard" | "explainCode" | "generateAnswer" | "synthesizeAnswer" | "silence";
 
 export type SearchDebugHit = {
   rank: number;
@@ -75,6 +78,20 @@ export type SearchDebugRecord = {
    */
   namedSymbols: string[];
   namedPaths: string[];
+  /**
+   * Whether the question asks for a piece of code to be explained, and which
+   * one, or for a line to cite. An `explain-code` question is sent to the
+   * explanation stage first; every other question never reaches it.
+   */
+  intent: QuestionIntent;
+  /**
+   * What the explanation stage read for an `explain-code` question and what
+   * came of it: where each whole function, class or file is and how it was
+   * found, never its text. For such a question in a live meeting it says
+   * only that: the code is not read and no model explains it. Absent for
+   * every other intent.
+   */
+  explainWindows?: ExplainWindowNotes;
   topHits: SearchDebugHit[];
   stage: SearchDebugStage;
   /** The silence reason shown on the card, when the stage is `silence`. */
@@ -83,6 +100,26 @@ export type SearchDebugRecord = {
   silence: SilenceKind | null;
   totalMs?: number;
 };
+
+/** One extracted window, without its text. */
+export type ExplainWindowNote = Pick<
+  CodeWindow,
+  "path" | "startLine" | "endLine" | "symbol" | "kind" | "parser" | "found" | "complete" | "declared"
+>;
+
+export type ExplainWindowNotes = {
+  windows: ExplainWindowNote[];
+  skipped: ExplainWindowSkip | null;
+  /** What the explanation stage did with them. Absent on notes made from windows alone. */
+  outcome?: ExplainOutcome;
+};
+
+/**
+ * What became of a question that asks what a piece of code does: the route's
+ * own report, or `live` for one asked or heard in a live meeting, which is
+ * never given to the explanation stage.
+ */
+export type ExplainOutcome = ExplainStageReport["outcome"] | "live";
 
 /** How many hits the "Search details" panel lists. */
 export const SEARCH_DETAILS_TOP = 3;
@@ -161,6 +198,19 @@ export type SearchDebugInput = {
   /** The card's silence kind, when it said nothing. */
   silence?: SilenceKind | null;
   totalMs?: number;
+  /**
+   * The intent the search was routed on. Left out, it is worked out here from
+   * the question and the chunks, which gives the same answer.
+   */
+  intent?: QuestionIntent;
+  /** What the explanation stage did, from the routed answer. */
+  explain?: ExplainStageReport;
+  /**
+   * The question came in a live meeting and was routed without its intent,
+   * which is pure cite-or-silence. The intent is still worked out here, for
+   * the record only.
+   */
+  live?: boolean;
 };
 
 declare global {
@@ -169,6 +219,7 @@ declare global {
 
 /** The router's tier, named after the function that ran. */
 export function stageOfTier(tier: AnswerTier): SearchDebugStage {
+  if (tier === "explain") return "explainCode";
   if (tier === "grounded") return "generateAnswer";
   if (tier === "synthesis") return "synthesizeAnswer";
   if (tier === "localCard") return "localCard";
@@ -252,6 +303,9 @@ export function buildSearchDebug(input: SearchDebugInput): SearchDebugRecord {
     ? input.chunks.filter((chunk) => !pathExcluded(chunk.path, input.excludePatterns))
     : input.chunks;
   const named = namedCode(input.retrievalQuery ?? input.query, usable);
+  // The question as asked. A follow-up's retrieval query has the question
+  // before it joined on, which is not what was asked this time.
+  const intent = input.intent ?? classifyIntent(input.query, { chunks: usable });
   return {
     at: new Date().toISOString(),
     query: input.query,
@@ -260,6 +314,12 @@ export function buildSearchDebug(input: SearchDebugInput): SearchDebugRecord {
     hitsSent: input.sent.length,
     namedSymbols: named.symbols.map((symbol) => symbol.name),
     namedPaths: named.paths,
+    intent,
+    ...(input.explain
+      ? { explainWindows: explainStageNotes(input.explain) }
+      : input.live && intent.kind === "explain-code"
+        ? { explainWindows: { windows: [], skipped: null, outcome: "live" as const } }
+        : {}),
     topHits,
     stage: input.stage,
     reason: input.stage === "silence" ? (input.reason ?? null) : null,
@@ -325,8 +385,100 @@ export function buildSearchDetails(input: SearchDebugInput): SearchDetails {
   };
 }
 
+/** The intent on one line: `explain-code (what-does): retryFailedEvent, function, declared in src/events/retry.ts`. */
+export function intentLine(intent: QuestionIntent): string {
+  if (intent.kind === "cite-or-silence") {
+    return intent.pattern ? `cite-or-silence (${intent.pattern}, ${intent.reason})` : "cite-or-silence";
+  }
+  const targets = intent.targets.map((target) => {
+    const where = target.paths.length > 0 ? ` in ${target.paths[0]}` : "";
+    return `${target.name}, ${target.kind}, ${target.grounding}${where}`;
+  });
+  return `explain-code (${intent.pattern}): ${targets.join("; ")}`;
+}
+
+/** What was extracted, as it is reported: positions and kinds, no file text. */
+export function explainWindowNotes(found: ExplainWindows, outcome?: ExplainStageReport["outcome"]): ExplainWindowNotes {
+  return {
+    ...(outcome ? { outcome } : {}),
+    skipped: found.skipped,
+    windows: found.windows.map(({ path, startLine, endLine, symbol, kind, parser, found: how, complete, declared }) => ({
+      path,
+      startLine,
+      endLine,
+      symbol,
+      kind,
+      parser,
+      found: how,
+      complete,
+      declared,
+    })),
+  };
+}
+
+/** The explanation stage's report as notes. The code is not read when no model may be asked. */
+export function explainStageNotes(report: ExplainStageReport): ExplainWindowNotes {
+  return report.found
+    ? explainWindowNotes(report.found, report.outcome)
+    : { windows: [], skipped: null, outcome: report.outcome };
+}
+
+const OUTCOME: Record<ExplainOutcome, string> = {
+  answered: "explained by the model",
+  declined: "shown to the model, which returned nothing that can be said. The cited-line stages ran",
+  unreachable: "the model call did not complete",
+  "no-window": "nothing was given to the model. The cited-line stages ran",
+  "model-skipped": "no model was asked for this question",
+  live: "asked in a live meeting, so it was answered from cited lines only",
+};
+
+/** What the explanation stage did, in words. */
+export function explainOutcomeLine(outcome: ExplainOutcome): string {
+  return OUTCOME[outcome];
+}
+
+const SKIPPED: Record<ExplainWindowSkip, string> = {
+  "not-explain-code": "the question asks for a line to cite",
+  "no-hits": "search found nothing",
+  "top-hit-not-code": "the top hit is not code",
+  "no-source": "the file's text could not be read",
+};
+
+/**
+ * One window on one line: `src/events/retry.ts:6-18, retryFailedEvent, whole function, 13 lines, from the syntax tree`.
+ * A window cut to the limit says which lines the declaration really spans.
+ */
+export function explainWindowLine(note: ExplainWindowNote): string {
+  const count = note.endLine - note.startLine + 1;
+  const where = `${note.path}:${note.startLine}${note.endLine > note.startLine ? `-${note.endLine}` : ""}`;
+  const lines = `${count} ${count === 1 ? "line" : "lines"}`;
+  const what =
+    note.kind === "lines"
+      ? "lines around it, no declaration found"
+      : note.complete
+        ? `whole ${note.kind}`
+        : note.declared
+          ? `part of ${note.kind} ${note.declared.startLine}-${note.declared.endLine}`
+          : `first part of ${note.kind}`;
+  const named = note.symbol && note.kind !== "file" ? `${note.symbol}, ` : "";
+  const how = note.found === "use" ? ", where the name is used" : "";
+  const read =
+    note.parser === "ast" ? ", from the syntax tree" : note.parser === "scan" ? ", by pattern match, approximate" : "";
+  return `${where}, ${named}${what}${how}, ${lines}${read}`;
+}
+
+/** Every window, or why there is none. */
+export function explainWindowsLine(notes: ExplainWindowNotes): string {
+  if (notes.windows.length > 0) return notes.windows.map(explainWindowLine).join("; ");
+  // With no model to ask, the code was not read at all.
+  // Nor for a question in a live meeting, which is never explained.
+  if (notes.outcome === "model-skipped" || notes.outcome === "live") return "not read";
+  return `none: ${SKIPPED[notes.skipped ?? "no-source"]}`;
+}
+
 /** The stage, in the words the panel and the ticket use. */
-export function stageLabel(stage: SearchDebugStage): "generate" | "synthesize" | "localCard" | "silence" {
+export function stageLabel(stage: SearchDebugStage): "explain" | "generate" | "synthesize" | "localCard" | "silence" {
+  if (stage === "explainCode") return "explain";
   if (stage === "generateAnswer") return "generate";
   if (stage === "synthesizeAnswer") return "synthesize";
   return stage;
@@ -359,6 +511,13 @@ export function reportSearchDebug(input: SearchDebugInput): SearchDebugRecord | 
       ? `[search] names code: ${namedHere.join(", ")}. README, docs and entry-point boosts are off for this question.`
       : "[search] names no symbol or file in the material. README, docs and entry-point boosts apply as far as the text backs them.",
   );
+  console.info(`[search] intent: ${intentLine(record.intent)}`);
+  if (record.explainWindows) {
+    const outcome = record.explainWindows.outcome;
+    console.info(
+      `[search] explain window: ${explainWindowsLine(record.explainWindows)}${outcome ? `. ${explainOutcomeLine(outcome)}` : ""}.`,
+    );
+  }
   console.info(
     `[search] top ${record.topHits.length} hits, ${record.hitsSent} sent to the answer stages:`,
   );

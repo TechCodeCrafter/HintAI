@@ -68,6 +68,7 @@
     "eval:truth-judge:fixtures": "node scripts/build-truth-judge-fixtures.mjs"
   },
   "dependencies": {
+    "@babel/parser": "^7.29.8",
     "@electric-sql/pglite": "^0.5.4",
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.3.0",

@@ -30,6 +30,22 @@ test("isReceiptAnswer requires say and citations", () => {
     ),
     true,
   );
+  // A model's explanation is on the receipt only with the code it is cited to.
+  assert.equal(
+    isReceiptAnswer(
+      item({
+        query: "What does retry do?",
+        say: "It runs the callback again until it works.",
+        badge: "explained",
+        citations: [{ kind: "file", path: "src/lib/retry.ts", line: 1, endLine: 13, label: "retry" }],
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    isReceiptAnswer(item({ query: "What does retry do?", say: "It retries.", badge: "explained", citations: [] })),
+    false,
+  );
   assert.equal(isReceiptAnswer(item({ query: "Weather?", say: null })), false);
   assert.equal(
     isReceiptAnswer(item({ query: "Guess?", say: "Maybe.", badge: "generated", citations: [] })),

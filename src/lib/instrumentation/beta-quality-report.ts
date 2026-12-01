@@ -88,6 +88,7 @@ export function computeBetaQualityMetrics(input?: {
   const latencies = supported.map((row) => row.latencyMs).sort((a, b) => a - b);
   const latency = latencyPercentiles(latencies);
   const tierMix: Record<AnswerTier, number> = {
+    explain: 0,
     grounded: 0,
     synthesis: 0,
     localCard: 0,
@@ -135,7 +136,7 @@ export function formatBetaQualityReport(metrics: BetaQualityMetrics = computeBet
   lines.push(`  multi-source answer rate: ${pct(metrics.multiSourceAnswerRate)}`);
   lines.push("");
   lines.push("Answer tier mix");
-  for (const tier of ["grounded", "synthesis", "localCard", "silent"] as const) {
+  for (const tier of ["grounded", "synthesis", "explain", "localCard", "silent"] as const) {
     lines.push(`  ${tier}: ${metrics.tierMix[tier]}`);
   }
   lines.push("");

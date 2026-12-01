@@ -22,7 +22,9 @@ export type SilenceKind =
   /** The index is empty, stale, unreadable, or failed while searching. */
   | "index"
   /** The model could not be reached or did not return a usable response. */
-  | "transport";
+  | "transport"
+  /** The question asked what a piece of code does, and no explanation of it could be given. */
+  | "not-explained";
 
 export type Silence = { kind: SilenceKind; reason: string };
 
@@ -86,6 +88,53 @@ export function unknownTerms(terms: readonly string[]): Silence {
   if (named.length === 0) return SILENCE.noMatch;
   const list = named.map((term) => `"${term}"`).join(", ");
   return because("no-match", `Nothing in your files covers this. I could not find ${list} in the files I searched.`);
+}
+
+/**
+ * Why a question that asked what a piece of code does got no explanation.
+ * `name` is the code asked about, as the files spell it.
+ *
+ * - `not-code`: the best match for the question is prose, a document or a
+ *   commit, so the question stayed with the cited-line stages.
+ * - `no-code`: no whole function, class or file could be read for the name.
+ * - `declined`: the model was shown the code at `where` and returned nothing
+ *   that can be said.
+ * - `failed`: the model call that would have explained it did not complete.
+ *
+ * Every one of them is only a reason for silence once the cited-line stages
+ * have run on the same hits and found nothing to cite either.
+ */
+export type ExplainGap =
+  | { cause: "not-code" | "no-code" | "failed"; name: string }
+  | { cause: "declined"; name: string; where: string };
+
+const NAME_CAP = 60;
+
+/** The reason for a Card that is silent on a question asking what a piece of code does. */
+export function notExplained(gap: ExplainGap): Silence {
+  const name = gap.name.replace(/["\s]+/g, " ").trim().slice(0, NAME_CAP);
+  const it = name ? `"${name}"` : "this code";
+  // True whenever this is the reason: the cited-line stages ran and were silent too.
+  const nothing = "found states what it does.";
+  switch (gap.cause) {
+    case "not-code":
+      return because("not-explained", `The closest match is not code, so ${it} was not explained. Nothing ${nothing}`);
+    case "no-code":
+      return because(
+        "not-explained",
+        `The code ${name ? `for "${name}"` : "asked about"} could not be read from the loaded files, so it was not explained. Nothing ${nothing}`,
+      );
+    case "declined":
+      return because(
+        "not-explained",
+        `The model read ${gap.where} and gave no explanation of ${it}. Nothing else ${nothing}`,
+      );
+    case "failed":
+      return because(
+        "not-explained",
+        `The model call that would have explained ${it} did not complete. Nothing ${nothing}`,
+      );
+  }
 }
 
 const DETAIL_CAP = 80;
@@ -293,6 +342,15 @@ export function silenceGuidance(
         detail: beyond(reason),
         shows,
       };
+    case "not-explained":
+      // The detail names the code and what stopped the explanation.
+      return {
+        headline: hits
+          ? "No explanation of this code could be given. Check top hits."
+          : "No explanation of this code could be given. Rephrase, or add the file that declares it.",
+        detail: beyond(reason),
+        shows,
+      };
   }
 }
 
@@ -311,6 +369,11 @@ export type SilenceInput = {
   modelDeclined?: boolean;
   /** What the offline composer said about its own silence. */
   local?: { reason?: string; silence?: SilenceKind } | null;
+  /**
+   * Set when the question asked what a piece of code does and was not
+   * explained. Left out for every other question.
+   */
+  explain?: ExplainGap | null;
 };
 
 /**
@@ -320,8 +383,11 @@ export type SilenceInput = {
  * 2. Retrieval found nothing, or only weak matches, and no answer stage ran.
  * 3. The model never completed. The files were not fully checked, so the
  *    material is not blamed; the reason says what to fix.
- * 4. The composer's own reason. It read the hits and knows what was missing.
- * 5. The model read the hits and declined, with no composer to say more.
+ * 4. The question asked what a piece of code does and got no explanation.
+ *    The reason names the code and what stopped it, which says more than the
+ *    composer can: the composer only looked for a line to cite.
+ * 5. The composer's own reason. It read the hits and knows what was missing.
+ * 6. The model read the hits and declined, with no composer to say more.
  */
 export function explainSilence(input: SilenceInput): Silence {
   if (input.indexedChunks === 0 && input.hitCount === 0) return SILENCE.nothingIndexed;
@@ -332,6 +398,8 @@ export function explainSilence(input: SilenceInput): Silence {
 
   const modelError = input.modelError?.trim();
   if (modelError && !input.modelDeclined) return transportSilence(modelError);
+
+  if (input.explain) return notExplained(input.explain);
 
   const local = input.local?.reason?.trim();
   if (local) return because(input.local?.silence ?? "not-stated", local);

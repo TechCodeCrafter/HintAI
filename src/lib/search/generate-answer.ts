@@ -7,7 +7,12 @@ import type { AnswerMode } from "./answer-mode.ts";
 import { provenanceLabel } from "./cite.ts";
 import { commitEvidence, textEvidence, verifyClaim, type Evidence, type TextEvidence } from "./evidence.ts";
 
-export type AnswerPolicy = "extract" | "synthesize";
+/**
+ * Which prompt a completion is for. `extract` and `synthesize` are the cited
+ * line stages, whose output is checked word by word. `explain` is the code
+ * explanation stage in `explain-code.ts`, whose output is not.
+ */
+export type AnswerPolicy = "extract" | "synthesize" | "explain";
 
 export type GeneratedAnswer = {
   say: string;
@@ -200,7 +205,7 @@ export function stripCitationMarkers(text: string): string {
   return text.replace(MARKER, "").replace(/\s+([.!?])/g, "$1").replace(/\s+/g, " ").trim();
 }
 
-function isInsufficient(text: string): boolean {
+export function isInsufficient(text: string): boolean {
   return text.replace(/[.!]+$/g, "").trim().toUpperCase() === INSUFFICIENT;
 }
 
@@ -456,7 +461,7 @@ export type GenerateOpts = {
   threadTurns?: PromptTurn[];
 };
 
-type CompletionResult =
+export type CompletionResult =
   | { ok: true; text: string; modelName?: string }
   | { ok: false; reason: "error"; message: string };
 
@@ -487,7 +492,8 @@ async function runCompletion(
   }
 }
 
-async function completePrompt(
+/** One model call for one prompt: the browser mock, the caller's `ask`, or the server function. */
+export async function completePrompt(
   query: string,
   prompt: string,
   policy: AnswerPolicy,

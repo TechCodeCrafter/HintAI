@@ -733,8 +733,11 @@ export function declaredIdentifiers(query: string, chunks: IndexedChunk[]): Decl
  * lower-cases to a letter is always passed on to the pattern: in the index
  * that character is joined to the word beside it, and in the text the pattern
  * reads it is not.
+ *
+ * The same holds for any other pattern that needs the name as a whole token,
+ * which is how the intent classifier finds the chunks that use a name.
  */
-function mayDeclareIn(chunks: IndexedChunk[]): MayDeclare {
+export function mayDeclareIn(chunks: IndexedChunk[]): MayDeclare {
   let indexed = false;
   return (symbol: NamedSymbol) => {
     const parts = symbol.parts;

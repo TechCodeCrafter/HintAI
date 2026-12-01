@@ -93,6 +93,8 @@ import {
   type SearchDebugInput,
   type SearchDetails,
 } from "@/lib/search/search-debug";
+import { loadCodeParser } from "@/lib/search/code-window";
+import { explainIntentOf } from "@/lib/search/explain-code";
 import { hydratePdfDocumentsForHits } from "@/lib/search/live-card-context";
 import type { LocalCardContext } from "@/lib/search/local-card";
 import { currentWorkspaceId, defaultWorkspaceId } from "@/lib/auth/workspace.ts";
@@ -406,10 +408,16 @@ type MeetHintState = {
   playMeeting: () => void;
   stopMeeting: () => void;
   /**
+   * `live` marks a question heard in the meeting and answered on its own,
+   * with nobody asking for it. Its Card is pure cite-or-silence: every word
+   * checked against a cited line, or nothing. So is every Card while a
+   * meeting is being listened to. Only a question asked on purpose, with no
+   * meeting running, can be answered by a model's explanation of the code.
+   *
    * `resolved` marks a question that only exists because a reference was
    * grounded against the thread, which is what earns it the replay guard.
    */
-  search: (explicit?: string, opts?: { fast?: boolean; resolved?: boolean }) => Promise<void>;
+  search: (explicit?: string, opts?: { live?: boolean; resolved?: boolean }) => Promise<void>;
   appendUtterance: (u: Omit<Utterance, "id"> & { id?: string }) => void;
   /** Single entry point for live speech. Only "them" reaches the question gate. */
   heard: (event: HeardEvent) => void;
@@ -497,6 +505,10 @@ function startSearchWarm(chunks: IndexedChunk[]) {
   const run = ++warmRun;
   warmedChunks = chunks;
   const current = () => run === warmRun;
+  // The parser the explanation stage reads a whole function with is a separate
+  // file. Fetched now, the first "what does X do?" does not wait for it. It
+  // never rejects: a parser that cannot be loaded leaves the pattern reader.
+  void loadCodeParser();
   // Read after the chunks are set: a load replaces the pack in the same update.
   const files = useMeetHint.getState().pack.files;
   void warmSearch(chunks, {
@@ -1437,7 +1449,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         if (beat.role === "them") {
           get().setTypedQuery(beat.text);
           if (looksLikeQuestion(beat.text)) {
-            void get().search(extractQuestion(beat.text), { fast: true });
+            void get().search(extractQuestion(beat.text), { live: true });
           }
         }
       }, beat.delayMs);
@@ -1541,7 +1553,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     if (isTyping()) return;
     set({ typedQuery: decision.question });
     if (state.autoAnswer && searchIsLive()) {
-      void get().search(decision.question, { fast: true, resolved: decision.verdict === "follow-up" });
+      void get().search(decision.question, { live: true, resolved: decision.verdict === "follow-up" });
     }
   },
   clearThem: () =>
@@ -2313,6 +2325,23 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     // and no full search or model call is made. Otherwise the full search runs
     // as it always has. The question itself is not rewritten either way.
     const followUp = isThreadFollowUp(canonical, state.memory, { resolved });
+    // A live meeting stays pure cite-or-silence: the Card is what gets said to
+    // the room, so nothing on it is a model's own wording. That covers a
+    // question heard and answered on its own, one lifted from the transcript
+    // because nothing was typed, and one typed while the meeting is being
+    // listened to (or the scripted one is playing). None of them is
+    // classified, and none is ever explained by a model.
+    const live = Boolean(opts?.live) || state.armed || state.playing || (explicit === undefined && !typed);
+    // What a question asked on purpose, outside a meeting, is after. One that
+    // asks what a piece of code does is answered by a model explaining the
+    // whole function, read from the file, on a Card badged as an explanation.
+    const intent = live ? undefined : explainIntentOf(query, state.chunks, state.pack.excludePatterns);
+    // Such a question names its code, so the function is found by name in the
+    // whole space. It is not first looked up in the files the thread cited,
+    // where the composer would answer it with a line from nearby. With no
+    // model answers left today there is nothing to explain it, and the
+    // thread's files are tried as for any follow-up.
+    const explains = intent?.kind === "explain-code" && !modelQuotaSpent;
     const threadHistory = state.answerHistory.map((item) => item.query).filter(Boolean);
     const threadTurns = memoryForPrompt(state.memory);
     const selectedModel = getModelById(get().selectedModelId) ?? getDefaultModel();
@@ -2331,7 +2360,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     let retrieveMs = 0;
 
     try {
-      const expanded = await expandThread({
+      const expanded = explains ? null : await expandThread({
         canonical,
         turns: state.memory,
         chunks: state.chunks,
@@ -2466,6 +2495,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
           indexedChunks: state.chunks.length,
           measureProgressive: isFlightRecorder(),
           localOnly: modelQuotaSpent ? "quota" : undefined,
+          intent,
         });
       } catch (error) {
         searchFailed(error);
@@ -2583,6 +2613,9 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
           reason: routed.card.reason,
           silence: routed.card.silence,
           totalMs: latency.totalMs,
+          intent,
+          explain: routed.explain,
+          live,
         }),
       });
     }
@@ -2602,7 +2635,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         limit: SEARCH_DEBUG_TOP,
         recency,
       })
-        .then((ranked) =>
+        .then((ranked) => {
           reportSearchDebug({
             query,
             retrievalQuery: threadExpanded
@@ -2617,8 +2650,11 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
             reason: routed.card.reason,
             silence: routed.card.silence,
             totalMs: latency.totalMs,
-          }),
-        )
+            intent,
+            explain: routed.explain,
+            live,
+          });
+        })
         .catch((error) => console.warn("[search] debug log failed:", error));
     }
   },

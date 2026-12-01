@@ -132,11 +132,13 @@ export function analyzeFlightRecords(records: FlightRecord[]): FlightAnalysisRep
   const supported = answers.filter((row) => row.supported !== false && row.say);
   const multiSource = answers.filter((row) => (row.sourceCount ?? 0) > 1);
 
-  const tiers: AnswerTier[] = ["localCard", "grounded", "synthesis", "silent"];
+  const tiers: AnswerTier[] = ["localCard", "grounded", "synthesis", "explain", "silent"];
   const byTier = tiers.map((tier) => tierReport(tier, answers.filter((row) => row.tier === tier)));
 
   const localCardRows = answers.filter((row) => row.tier === "localCard");
-  const llmRows = answers.filter((row) => row.tier === "grounded" || row.tier === "synthesis");
+  const llmRows = answers.filter(
+    (row) => row.tier === "grounded" || row.tier === "synthesis" || row.tier === "explain",
+  );
 
   const captureGoalStatus = {
     localCard: {
@@ -260,7 +262,7 @@ function findLargestP95Contributor(rows: AnswerFlightRecord[]): {
       best = { stage, p95Ms: p95, tier: undefined };
     }
   }
-  for (const tier of ["localCard", "grounded", "synthesis"] as const) {
+  for (const tier of ["localCard", "grounded", "synthesis", "explain"] as const) {
     const subset = rows.filter((row) => row.tier === tier);
     if (subset.length === 0) continue;
     const llmP95 = latencyPercentiles(stageValues(latencies(subset), "llmMs")).p95;

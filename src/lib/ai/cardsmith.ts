@@ -79,7 +79,7 @@ function speakInput(input: SpeakInput): {
     prompt: typeof inner.prompt === "string" ? inner.prompt : "",
     modelId: typeof inner.modelId === "string" ? inner.modelId : undefined,
     maxTokens: typeof inner.maxTokens === "number" ? inner.maxTokens : undefined,
-    policy: policy === "synthesize" ? policy : "extract",
+    policy: policy === "synthesize" || policy === "explain" ? policy : "extract",
     keys: inner.keys,
   };
 }
@@ -87,7 +87,7 @@ function speakInput(input: SpeakInput): {
 export type { SynthesisDirectInput } from "./synthesis-client.ts";
 export { completeSynthesisDirect } from "./synthesis-client.ts";
 
-/** Raw completion for grounded extract and weak synthesize prompts. */
+/** Raw completion for the grounded extract, weak synthesize and code explanation prompts. */
 export const completeSynthesis = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: SpeakInput) => speakInput(input))

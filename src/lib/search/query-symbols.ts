@@ -92,10 +92,26 @@ export function symbolCandidates(query: string): NamedSymbol[] {
   return [...out.values()];
 }
 
+/**
+ * A symbol for a name the caller already took to be one, however it is
+ * written: "retry", "Exporter", or the spoken "sidebar list item", which is
+ * the same key as `SidebarListItem`. Null when there is too little to match.
+ *
+ * `symbolCandidates` does not use this: there, only the way a word is written
+ * makes it a candidate.
+ */
+export function symbolNamed(name: string): NamedSymbol | null {
+  const parts = partsOf(name);
+  const key = parts.join("");
+  if (key.length < 3) return null;
+  return { name, parts, key, declaration: declarationOf(parts) };
+}
+
 /** Source code, as opposed to prose that may quote a declaration in a fence. */
 const PROSE_PATH = /\.(md|mdx|markdown|txt|rst|adoc|docx|pptx|ppt|xlsx|csv|pdf)$/i;
 
-function isSource(chunk: IndexedChunk): boolean {
+/** True for a chunk of source code. False for prose, documents and commits. */
+export function isSource(chunk: IndexedChunk): boolean {
   return chunk.kind === "code" && !PROSE_PATH.test(chunk.path);
 }
 

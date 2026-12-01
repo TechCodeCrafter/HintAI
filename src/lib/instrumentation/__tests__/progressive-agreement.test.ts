@@ -8,6 +8,17 @@ test("classifyProgressiveAgreement marks identical answers consistent", () => {
   assert.equal(classifyProgressiveAgreement(say, say, "grounded"), "consistent");
 });
 
+test("an explanation of code is not compared with the composer's line: they are different answers by design", () => {
+  assert.equal(
+    classifyProgressiveAgreement(
+      "The retry button: sends the failed event again, then reloads.",
+      "retry runs the callback until it succeeds or the attempts run out.",
+      "explain",
+    ),
+    "n/a",
+  );
+});
+
 test("classifyProgressiveAgreement marks unrelated answers conflicting", () => {
   assert.equal(
     classifyProgressiveAgreement("Retries stop at three attempts.", "The weather in Tokyo is rainy.", "synthesis"),
