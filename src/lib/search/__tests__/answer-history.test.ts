@@ -48,6 +48,14 @@ test("badge mapping covers the three answer paths", () => {
   assert.equal(badgeFromAnswerMode(undefined), null);
 });
 
+test("an explained answer keeps its badge through history, so a restored card is still labelled as one", () => {
+  assert.equal(badgeFromAnswerMode("explained"), "explained");
+  assert.equal(badgeFromAnswerMode("explained", true), "explained");
+  const item = historyItemFromCard(card({ answerMode: "explained", usedEvidence: true }));
+  assert.equal(item.badge, "explained");
+  assert.equal(cardFromHistory(item).answerMode, "explained");
+});
+
 test("a synthesized card with no citations stores a generated badge", () => {
   const item = historyItemFromCard(card({ answerMode: "synthesized", citations: [], usedEvidence: false }));
   assert.equal(item.badge, "generated");

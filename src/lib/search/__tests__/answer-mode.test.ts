@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cardUsedEvidence, isGeneratedAnswer, modeLabel, receiptKicker } from "../answer-mode.ts";
+import {
+  EXPLAINED_NOTE,
+  cardUsedEvidence,
+  isExplainedAnswer,
+  isGeneratedAnswer,
+  modeLabel,
+  receiptKicker,
+} from "../answer-mode.ts";
 import { applyAssist, silentAssist } from "../assist.ts";
 import { applyPolish } from "../polish.ts";
 import type { Card, FileCitation } from "../../repo/types.ts";
@@ -27,6 +34,19 @@ const evidenceCard: Card = {
     },
   ] as Card["evidence"],
 };
+
+test("a model's explanation of code has its own badge, and is neither a quoted line nor an uncited answer", () => {
+  assert.equal(modeLabel("explained"), "Explained from your code");
+  assert.equal(modeLabel("explained", true), "Explained from your code");
+  assert.equal(receiptKicker("explained"), "Explained from your code");
+  assert.equal(isExplainedAnswer("explained"), true);
+  assert.equal(isExplainedAnswer("docs"), false);
+  assert.equal(isExplainedAnswer("synthesized"), false);
+  assert.equal(isExplainedAnswer(), false);
+  // It is cited, so it is not the legacy "generated" kind that hides its citations.
+  assert.equal(isGeneratedAnswer("explained", true), false);
+  assert.equal(EXPLAINED_NOTE, "Written by the model from the cited code. Not checked word for word.");
+});
 
 test("the card badge names how the answer was produced", () => {
   assert.equal(modeLabel(), "From your files");

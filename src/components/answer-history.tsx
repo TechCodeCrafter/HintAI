@@ -123,6 +123,7 @@ export function HistoryRow({
             <VerifiedCitations
               citations={cites}
               overlay={hideOverlay}
+              explained={item.badge === "explained"}
               loadedPaths={ready ? loadedPaths : undefined}
               onOpenCited={openCited}
             />

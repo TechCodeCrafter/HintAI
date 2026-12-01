@@ -106,6 +106,7 @@ test("a question the pack cannot cite is logged as silence, with the reason on t
 
 test("each router tier is named after the function that answered", () => {
   assert.equal(stageOfTier("localCard"), "localCard");
+  assert.equal(stageOfTier("explain"), "explainCode");
   assert.equal(stageOfTier("grounded"), "generateAnswer");
   assert.equal(stageOfTier("synthesis"), "synthesizeAnswer");
   assert.equal(stageOfTier("silent"), "silence");
@@ -236,7 +237,8 @@ test("silent search details carry the silence kind and the reason, an answer car
   assert.equal(empty.silence, "index");
 });
 
-test("the stage is shown in the four words the panel uses", () => {
+test("the stage is shown in the five words the panel uses", () => {
+  assert.equal(stageLabel("explainCode"), "explain");
   assert.equal(stageLabel("generateAnswer"), "generate");
   assert.equal(stageLabel("synthesizeAnswer"), "synthesize");
   assert.equal(stageLabel("localCard"), "localCard");

@@ -1,6 +1,15 @@
 import { ScanSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { SCORE_PARTS, stageLabel, type SearchDetails, type SearchDetailsHit } from "@/lib/search/search-debug";
+import {
+  SCORE_PARTS,
+  explainOutcomeLine,
+  explainWindowLine,
+  explainWindowsLine,
+  intentLine,
+  stageLabel,
+  type SearchDetails,
+  type SearchDetailsHit,
+} from "@/lib/search/search-debug";
 import { useMeetHint } from "@/lib/store";
 import { cn } from "@/lib/cn";
 
@@ -93,6 +102,36 @@ function Details({ details }: { details: SearchDetails }) {
             <dt>Names</dt>
             <dd className="break-all font-mono" data-testid="search-details-named">
               {named.join(", ")}
+            </dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Intent</dt>
+          <dd className="break-all" data-testid="search-details-intent" data-intent={details.intent.kind}>
+            {intentLine(details.intent)}
+          </dd>
+        </div>
+        {details.explainWindows ? (
+          <div>
+            <dt>Explain window</dt>
+            <dd
+              className="break-all"
+              data-testid="search-details-explain-window"
+              data-windows={details.explainWindows.windows.length}
+              data-outcome={details.explainWindows.outcome}
+            >
+              {details.explainWindows.windows.length > 0
+                ? details.explainWindows.windows.map((note) => (
+                    <span key={`${note.path}:${note.startLine}`} className="block">
+                      {explainWindowLine(note)}
+                    </span>
+                  ))
+                : explainWindowsLine(details.explainWindows)}
+              {details.explainWindows.outcome ? (
+                <span className="block text-muted" data-testid="search-details-explain-outcome">
+                  {explainOutcomeLine(details.explainWindows.outcome)}
+                </span>
+              ) : null}
             </dd>
           </div>
         ) : null}

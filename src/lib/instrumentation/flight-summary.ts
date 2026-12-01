@@ -47,6 +47,7 @@ function latencyStats(answers: AnswerFlightRecord[], key: keyof AnswerStageTimin
 }
 
 const TIER_LABELS: Record<AnswerTier, string> = {
+  explain: "explain",
   grounded: "grounded",
   synthesis: "synthesis",
   localCard: "localCard",
@@ -80,7 +81,7 @@ export function formatFlightSummary(records: FlightRecord[]): string {
   lines.push("");
 
   lines.push("Answers by tier");
-  for (const tier of ["grounded", "synthesis", "localCard", "silent"] as const) {
+  for (const tier of ["grounded", "synthesis", "explain", "localCard", "silent"] as const) {
     const count = answers.filter((row) => row.tier === tier).length;
     lines.push(`  ${TIER_LABELS[tier]}: ${count}`);
   }
@@ -88,7 +89,7 @@ export function formatFlightSummary(records: FlightRecord[]): string {
 
   if (answers.length > 0) {
     lines.push("Latency by tier (ms) — p50 / p95 / p99");
-    for (const tier of ["localCard", "grounded", "synthesis", "silent"] as const) {
+    for (const tier of ["localCard", "grounded", "synthesis", "explain", "silent"] as const) {
       const subset = answers.filter((row) => row.tier === tier);
       if (subset.length === 0) {
         lines.push(`  ${TIER_LABELS[tier]}: (no samples)`);

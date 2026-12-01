@@ -1,7 +1,7 @@
 import { llmDebug } from "../debug.ts";
 import { getDefaultModel, getModelById, type ModelOption, type ModelProvider, type ProviderKeys } from "./models.ts";
 
-export type SpeakPolicy = "extract" | "synthesize";
+export type SpeakPolicy = "extract" | "synthesize" | "explain";
 
 function envKey(provider: ModelProvider): string | undefined {
   if (provider === "openai") return process.env.OPENAI_API_KEY;
@@ -202,7 +202,12 @@ async function completeOpenAiStream(
   }
 }
 
-function systemFor(_policy: SpeakPolicy): string {
+function systemFor(policy: SpeakPolicy): string {
+  // The explanation prompt shows a function and asks what it does. There are no
+  // document chunks to quote from and no INSUFFICIENT to fall back on.
+  if (policy === "explain") {
+    return "Follow the user instructions exactly. Explain only the code in the prompt. Never use general knowledge about what code with these names usually does. Reply with only the spoken explanation.";
+  }
   return "Follow the user instructions exactly. Use only the document chunks in the prompt. Never use general knowledge. Reply with only the spoken answer or INSUFFICIENT.";
 }
 

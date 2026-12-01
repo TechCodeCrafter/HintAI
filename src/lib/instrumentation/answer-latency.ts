@@ -34,6 +34,8 @@ export type AnswerStageTimings = {
   retrieveMs: number;
   /** Wall time inside routeSearchAnswer (post-retrieval). */
   routeMs?: number;
+  /** The code explanation stage, when it ran: reading the function and the model call. */
+  explainMs?: number;
   groundedMs?: number;
   synthesisMs?: number;
   localCardMs?: number;

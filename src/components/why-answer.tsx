@@ -4,7 +4,7 @@ import type { Card } from "@/lib/repo/types";
 import { whyAnswer } from "@/lib/search/why-answer";
 import { useEvidenceView, useEvidenceViewContext } from "@/components/use-evidence-view";
 
-type WhyCard = Pick<Card, "say" | "evidence" | "parts" | "query">;
+type WhyCard = Pick<Card, "say" | "evidence" | "parts" | "query" | "answerMode">;
 
 /**
  * "Why this answer?" on a Card that speaks: the exact passages the line was
@@ -59,9 +59,25 @@ export function WhyAnswer({ card }: { card: WhyCard | null | undefined }) {
         </p>
       ) : (
         <div data-evidence-body="">
-          <p className="why-answer-note">
-            {spans.length === 1 ? "The answer was read from this passage. " : "The answer was read from these passages. "}
-            {exact ? (
+          <p className="why-answer-note" data-testid="card-why-note">
+            {card.answerMode === "explained" ? (
+              // A model's explanation is not made of the code's words, so the
+              // marks show only which names it shares with the code.
+              <>
+                {spans.length === 1
+                  ? "The model was shown this code and wrote the explanation from it. "
+                  : "The model was shown this code and wrote the explanation from it, in these places. "}
+                The explanation is the model's wording and was not checked word for word.{" "}
+                <mark className="why-answer-mark">Marked words</mark> are ones it shares with the code.
+              </>
+            ) : (
+              <>
+                {spans.length === 1
+                  ? "The answer was read from this passage. "
+                  : "The answer was read from these passages. "}
+              </>
+            )}
+            {card.answerMode === "explained" ? null : exact ? (
               <>
                 <mark className="why-answer-mark" data-exact="true">
                   Solid marks

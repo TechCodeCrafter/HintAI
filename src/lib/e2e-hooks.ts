@@ -25,7 +25,7 @@ declare global {
       getState: () => {
         heard: (event: unknown) => void;
         appendUtterance: (u: unknown) => void;
-        search: (q?: string, opts?: { fast?: boolean }) => Promise<void>;
+        search: (q?: string, opts?: { live?: boolean; resolved?: boolean }) => Promise<void>;
         autoAnswer: boolean;
         setSubscription: (tier: "free" | "pro" | "team" | "enterprise") => void;
         openAudit?: () => Promise<void>;

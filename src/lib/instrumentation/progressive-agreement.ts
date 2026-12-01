@@ -66,6 +66,9 @@ export function classifyProgressiveAgreement(
 ): ProgressiveAgreement {
   if (finalTier === "silent" || !finalSay?.trim()) return "n/a";
   if (finalTier === "localCard") return "consistent";
+  // An explanation of a function and a line quoted from near it are different
+  // answers by design. Comparing their wording would report a conflict that is not one.
+  if (finalTier === "explain") return "n/a";
   if (!earlySay?.trim()) return "n/a";
 
   const earlyNorm = normalizeSay(earlySay);

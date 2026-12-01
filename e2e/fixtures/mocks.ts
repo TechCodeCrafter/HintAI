@@ -59,7 +59,7 @@ export async function injectUtterance(page: Page, text: string, speaker: "them" 
         text,
       });
       if (speaker === "them" && store.autoAnswer) {
-        void store.search(text, { fast: true });
+        void store.search(text, { live: true });
       }
     },
     { text, speaker },

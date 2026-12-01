@@ -1266,6 +1266,13 @@ button.considered-item:active {
   color: var(--color-accent);
 }
 
+/* A model's explanation of cited code. Not the green of a line checked
+   against the files, and not the amber of an answer with nothing behind it. */
+.badge-explained {
+  background: rgb(124 92 255 / 0.14);
+  color: var(--color-accent);
+}
+
 .badge-generated {
   background: rgb(245 184 90 / 0.16);
   color: var(--color-warn);
@@ -1277,6 +1284,11 @@ html[data-theme="light"] .badge-from-docs {
 }
 
 html[data-theme="light"] .badge-synthesized {
+  background: #efeaff;
+  color: #5b3fd6;
+}
+
+html[data-theme="light"] .badge-explained {
   background: #efeaff;
   color: #5b3fd6;
 }

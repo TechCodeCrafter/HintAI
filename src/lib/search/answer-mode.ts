@@ -1,4 +1,22 @@
-export type AnswerMode = "docs" | "synthesized" | "generated";
+/**
+ * How a spoken Card came to say what it says.
+ *
+ * - `docs`, `synthesized`: a line from the loaded files, checked word by word
+ *   against the lines it cites.
+ * - `explained`: a model's explanation of a function read from the loaded
+ *   files, cited to that function. Its wording is the model's and is not
+ *   checked word by word. Only the explanation path produces it.
+ * - `generated`: legacy history only.
+ */
+export type AnswerMode = "docs" | "synthesized" | "explained" | "generated";
+
+/** Shown wherever an explained answer is, so nobody reads it as a quoted line. */
+export const EXPLAINED_NOTE = "Written by the model from the cited code. Not checked word for word.";
+
+/** True for a model's explanation of cited code, as opposed to a line checked against it. */
+export function isExplainedAnswer(mode?: AnswerMode): boolean {
+  return mode === "explained";
+}
 
 /** Legacy history only — live Search never produces generated or uncited cards. */
 export function isGeneratedAnswer(mode?: AnswerMode, usedEvidence?: boolean): boolean {
@@ -7,6 +25,7 @@ export function isGeneratedAnswer(mode?: AnswerMode, usedEvidence?: boolean): bo
 
 export function modeLabel(mode?: AnswerMode, usedEvidence?: boolean): string {
   if (isGeneratedAnswer(mode, usedEvidence)) return "Not from your files";
+  if (isExplainedAnswer(mode)) return "Explained from your code";
   return "From your files";
 }
 

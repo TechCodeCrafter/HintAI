@@ -111,8 +111,13 @@ export function SessionReceiptPanel({
                           <ul className="answer-receipt-cites">
                             {item.citations.map((cite) => (
                               <li key={cite.evidenceId ?? citationChipText(cite)} className="cite-chip">
-                                <Check className="size-3.5 shrink-0 text-ok" aria-hidden="true" />
-                                <span className="cite-status">Verified</span>
+                                {item.badge === "explained" ? null : (
+                                  <Check className="size-3.5 shrink-0 text-ok" aria-hidden="true" />
+                                )}
+                                {/* A model's explanation of the cited code: not a line checked against it. */}
+                                <span className="cite-status">
+                                  {item.badge === "explained" ? "Explained" : "Verified"}
+                                </span>
                                 <span className="break-all font-mono text-[12px] text-fg">
                                   {citationChipText(cite)}
                                 </span>
