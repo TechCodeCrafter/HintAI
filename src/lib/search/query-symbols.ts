@@ -110,9 +110,14 @@ export function symbolNamed(name: string): NamedSymbol | null {
 /** Source code, as opposed to prose that may quote a declaration in a fence. */
 const PROSE_PATH = /\.(md|mdx|markdown|txt|rst|adoc|docx|pptx|ppt|xlsx|csv|pdf)$/i;
 
+/** True for a path that holds source code. False for a README, a document or a spreadsheet. */
+export function isSourcePath(path: string): boolean {
+  return !PROSE_PATH.test(path);
+}
+
 /** True for a chunk of source code. False for prose, documents and commits. */
 export function isSource(chunk: IndexedChunk): boolean {
-  return chunk.kind === "code" && !PROSE_PATH.test(chunk.path);
+  return chunk.kind === "code" && isSourcePath(chunk.path);
 }
 
 export type DeclaredSymbol = NamedSymbol & {

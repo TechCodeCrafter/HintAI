@@ -78,6 +78,13 @@ export const RETRIEVAL_WEIGHTS = {
   /** Query phrase appears verbatim in the chunk. */
   exactPhrase: 3.0,
   apiShapePath: 3.4,
+  /**
+   * "What is this project?" against an overview document beside the README
+   * (`docs/overview.md`, `ABOUT.md`), and against any other top-level document.
+   * The README at the top gets `pathMatch`. See `overviewTier`.
+   */
+  overviewDoc: 8,
+  topLevelDoc: 4,
   fileHead: 1.6,
   /**
    * Test/fixture files describe what the suite *covers*, not what the system

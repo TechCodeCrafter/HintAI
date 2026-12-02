@@ -106,6 +106,27 @@ test("a project overview quotes the root README, not another file that says proj
   };
   const silent = localCard("What is this project?", retrieve("What is this project?", buildChunks(bare)), bare, 0, null);
   assert.equal(silent.say, null);
+  // The architecture doc says how it is built. It is not read in the README's place, and the reason names the README.
+  assert.equal(
+    silent.reason,
+    "README.md is loaded, but it does not say what this project is in words I can cite. Add a sentence to it that says what the project is.",
+  );
+
+  // The same repo as the app stores it: every file under the name of the folder it was loaded from.
+  const stored: RepoPack = {
+    ...pack,
+    files: pack.files.map((file) => ({ ...file, path: `rdb-windchill-mcp/${file.path}` })),
+  };
+  for (const query of ["Can you tell me about the project?", "what is rdb-windchill-mcp?"]) {
+    const card = localCard(query, retrieve(query, buildChunks(stored)), stored, 0, null);
+    assert.ok(card.say, `${query}: ${card.reason}`);
+    assert.equal(card.say, askOverview("Can you tell me about the project?").say, query);
+    assert.deepEqual(filePaths(card).sort(), [
+      "rdb-windchill-mcp/README.md",
+      "rdb-windchill-mcp/docs/architecture.md",
+      "rdb-windchill-mcp/docs/tools.md",
+    ]);
+  }
 });
 
 test("an off-topic question produces no Card", () => {

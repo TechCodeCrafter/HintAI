@@ -11,6 +11,7 @@ import {
   assertSpaceWorkspace,
   buildSearchRetrievalScope,
   runSpaceScopedRetrieval,
+  spaceRetrievalQuery,
 } from "@/lib/search/search-scope.ts";
 import type { ContextRepository } from "@/lib/context/repository";
 import type { IndexedSpaceRuntime } from "@/lib/context/space-index";
@@ -135,7 +136,6 @@ import {
 import { shapeOf, type Shape } from "@/lib/search/intent";
 import {
   contentWords,
-  expandRetrievalQuery,
   normalizeSpokenQuestion,
   previousRetrievalQuestion,
 } from "@/lib/search/spoken";
@@ -2603,7 +2603,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
           query,
           retrievalQuery: threadExpanded
             ? followUpQuery(canonical)
-            : expandRetrievalQuery(canonical, previousQuestion),
+            : spaceRetrievalQuery(canonical, previousQuestion, state.chunks),
           chunks: state.chunks,
           excludePatterns: state.pack.excludePatterns,
           filesLoaded: state.pack.files.length,
@@ -2640,7 +2640,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
             query,
             retrievalQuery: threadExpanded
               ? followUpQuery(canonical)
-              : expandRetrievalQuery(canonical, previousQuestion),
+              : spaceRetrievalQuery(canonical, previousQuestion, state.chunks),
             chunks: state.chunks,
             excludePatterns: state.pack.excludePatterns,
             filesLoaded: state.pack.files.length,

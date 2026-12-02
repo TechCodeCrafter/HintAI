@@ -3,11 +3,9 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { citationChipText } from "@/lib/search/cite";
 import type { AnswerHistoryItem } from "@/lib/search/answer-history";
-import {
-  buildSessionReceipt,
-  formatSessionReceiptText,
-  isReceiptAnswer,
-} from "@/lib/search/session-receipt";
+import { RECEIPT_EMPTY_LINE } from "@/lib/product-loop";
+import { OUTCOME_LABEL } from "@/lib/search/answer-outcome";
+import { buildSessionReceipt, formatSessionReceiptText, receiptTally } from "@/lib/search/session-receipt";
 
 function formatTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString(undefined, {
@@ -70,8 +68,8 @@ export function SessionReceiptPanel({
             <p id="session-receipt-title" className="text-base font-semibold text-fg">
               Session receipt
             </p>
-            <p className="text-sm text-muted">
-              {spaceName} · {receipt.answeredCount} cited · {receipt.unsupportedCount} unsupported
+            <p className="text-sm text-muted" data-testid="session-receipt-tally">
+              {spaceName} · {receiptTally(receipt)}
             </p>
           </div>
           <button
@@ -86,11 +84,11 @@ export function SessionReceiptPanel({
 
         <div className="min-h-0 flex-1 space-y-4 overflow-auto px-5 py-4">
           {receipt.entries.length === 0 ? (
-            <p className="text-sm text-muted">No questions recorded yet. Ask during Live to build a receipt.</p>
+            <p className="text-sm text-muted">{RECEIPT_EMPTY_LINE}</p>
           ) : (
             receipt.entries.map((entry, index) => {
-              const { item } = entry;
-              const cited = isReceiptAnswer(item);
+              const { item, outcome } = entry;
+              const cited = entry.kind === "answered";
               return (
                 <article
                   key={item.id}
@@ -103,6 +101,13 @@ export function SessionReceiptPanel({
                         {index + 1}. {formatTime(item.timestamp)}
                       </p>
                       <p className="mt-1 text-[15px] font-semibold text-fg">“{item.query}”</p>
+                      <p
+                        className="receipt-outcome"
+                        data-testid="session-receipt-outcome"
+                        data-outcome={outcome}
+                      >
+                        {OUTCOME_LABEL[outcome]}
+                      </p>
                     </div>
                     {cited ? (
                       <>
@@ -126,11 +131,12 @@ export function SessionReceiptPanel({
                           </ul>
                         ) : null}
                       </>
-                    ) : (
-                      <p className="text-sm text-muted">
-                        Not supported. No cited evidence in authorized material.
+                    ) : item.reason?.trim() ? (
+                      // Why it was silent: the reason recorded on the Card at the time.
+                      <p className="text-sm text-muted" data-testid="session-receipt-reason">
+                        {item.reason.trim()}
                       </p>
-                    )}
+                    ) : null}
                   </div>
                 </article>
               );

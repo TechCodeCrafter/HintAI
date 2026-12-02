@@ -25,6 +25,7 @@ import {
   type FailFastCause,
   type Silence,
 } from "./silence.ts";
+import { asksAboutWholeProject, codeOnlyOf } from "./code-only.ts";
 import { withConsidered } from "./considered.ts";
 
 /**
@@ -287,8 +288,9 @@ function failedCard(
  *
  * Every silent exit goes through `silence()` below, so each one names its own
  * cause: nothing indexed, no match, weak match, model unreachable, why a
- * question about code was not explained, or what the composer found missing
- * in the hits it read.
+ * question about code was not explained, that the closest files are code and
+ * none states the answer, or what the composer found missing in the hits it
+ * read.
  */
 export async function routeSearchAnswer(
   query: string,
@@ -402,6 +404,16 @@ async function routeStages(
       // What the composer said about the hits it read. Only its silence is
       // reported; a composer that spoke was already returned as the answer.
       local: localAttempt && !localAttempt.card.say ? localAttempt.card : null,
+      // Whether all there was to read is source code. Never claimed when the
+      // composer found a line it could say: then a file does state something.
+      code: localAttempt?.card.say
+        ? null
+        : codeOnlyOf(hits, {
+            pack: opts?.pack,
+            material: opts?.material ?? opts?.cardContext?.material,
+            document: opts?.cardContext?.document,
+          }),
+      wholeProject: asksAboutWholeProject(query, opts?.pack ? [opts.pack.name] : []),
     });
     return failedCard(query, why, t0, retrieveMs, routeStages(), progressiveFor("silent", latency.totalMs, null));
   };

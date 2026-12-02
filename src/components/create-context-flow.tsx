@@ -488,8 +488,10 @@ export function CreateContextFlow() {
                   <Zap aria-hidden className="size-4" />
                 </span>
                 <div>
-                  <p className="text-sm font-semibold text-fg">Get answers that understand your context</p>
-                  <p className="ds-caption">Search and live sessions stay scoped to this space.</p>
+                  <p className="text-sm font-semibold text-fg">Get a cited line, or silence</p>
+                  <p className="ds-caption">
+                    On a call, Hint answers only from statements in this space, and says so when there is none.
+                  </p>
                 </div>
               </li>
               <li className="flex gap-3">

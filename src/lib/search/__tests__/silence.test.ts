@@ -403,6 +403,7 @@ const ALL_KINDS: SilenceKind[] = [
   "index",
   "transport",
   "not-explained",
+  "code-only",
 ];
 const SOME = { hits: 3, skipped: 4 };
 const NONE = { hits: 0, skipped: 0 };

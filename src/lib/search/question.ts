@@ -290,11 +290,122 @@ export function asksAboutWholeApp(query: string, names: string[] = []): boolean 
  * happens to contain the word "project". The noun has to be the whole question.
  * "What is this project's terraform" is a different question and must not match.
  */
-export function isProjectOverviewQuery(query: string): boolean {
-  const q = query.trim().replace(/[?!.]+$/g, "").trim();
-  return /^(?:(?:can|could|would) you |please )?(?:tell me about|what(?: is|'s)|what does|how does|describe|explain|walk me through|give me (?:an? )?overview of) (?:this |the |our )?(?:project|repo|repository|codebase|application|app|service|system)(?: do| work| about)?$/i.test(
-    q,
+export function isProjectOverviewQuery(query: string, names: readonly string[] = []): boolean {
+  return projectOverviewAsk(query, names) !== null;
+}
+
+const CLASSIC_OVERVIEW =
+  /^(?:(?:can|could|would) you |please )?(?:tell me about|what(?: is|'s)|what does|how does|describe|explain|walk me through|give me (?:an? )?overview of) (?:this |the |our )?(?:project|repo|repository|codebase|application|app|service|system)(?: do| work| about)?$/i;
+
+/** A word a room says before the question starts. */
+const OVERVIEW_LEAD =
+  /^(?:(?:so|ok|okay|alright|right|well|hey|hi|hello|and|um|uh|now|first|quick question)[,.!]?\s+)+/;
+/** A polite frame around the request. */
+const OVERVIEW_POLITE =
+  /^(?:(?:can|could|would|will) you (?:please |just |quickly |briefly )?|please |i(?:'d| would) like you to |i want you to |help me understand )/;
+/** Words after the question that add nothing to it. */
+const OVERVIEW_TAIL =
+  /(?:[, ]+(?:here|overall|in general|at a high level|in a nutshell|in short|in brief|briefly|exactly|actually|again|please|for me|to me))+$/;
+
+const SUMMARY_WORD = "(?:overview|summary|description|rundown|introduction|intro)";
+const SUMMARY_SIZE = "(?:(?:quick|brief|short|one[- ]line|high[- ]level) )?";
+
+/**
+ * The ways a room asks what a thing is as a whole. Each captures the thing
+ * asked about and nothing decides here what that thing may be: "what does the
+ * retry service do" has this shape too, and its subject is not the project.
+ */
+const OVERVIEW_SHAPES: RegExp[] = [
+  /^tell me (?:more |a (?:bit|little) (?:more )?)?about (.+)$/,
+  /^what(?: is|'s|s) the (?:purpose|point|goal|aim) of (.+)$/,
+  /^what(?: is|'s|s) (.+?)(?: (?:all )?about| for| used for| meant for| meant to do| supposed to do)?(?: and what does it do)?$/,
+  /^what does (.+?) (?:actually |really )?do$/,
+  /^what problem does (.+?) solve$/,
+  /^how does (.+?) work$/,
+  /^(?:tell me|explain|describe|summari[sz]e|do you know|i(?:'d| would) like to know|i want to know) what (.+?) (?:is|does|is about|is all about|is for)$/,
+  /^(?:describe|explain|summari[sz]e|introduce) (.+)$/,
+  /^walk me through (.+)$/,
+  new RegExp(`^(?:give me |i need |i(?:'d| would) like )?(?:an? )?${SUMMARY_SIZE}${SUMMARY_WORD} of (.+)$`),
+];
+
+/**
+ * A noun that means everything that is loaded. "This API" is the thing in
+ * front of the room; "the API" is usually one part of it, and is not here.
+ * Nor is "that service", which points at something just mentioned.
+ */
+const PROJECT_NOUN =
+  /^(?:(?:(?:this|the|our) )?(?:whole |entire )?(?:project|repo|repository|codebase|code base|application|app|service|system)|(?:this|our) api)$/;
+/** The same nouns after a name: "the rdb-windchill-mcp repo". */
+const NOUN_AFTER_NAME = / (?:project|repo|repository|codebase|code base|application|app|service|system|api|folder)$/;
+
+function plainWords(text: string): string {
+  return (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).join(" ");
+}
+
+/**
+ * Names too short to be a subject on their own, and folder names every repo
+ * has. "What is src?" is a question about a directory.
+ */
+const NOT_A_PROJECT_NAME = /^(?:src|lib|libs|app|apps|api|doc|docs|test|tests|code|main|repo|project|new|tmp|temp|untitled)$/;
+
+function isProjectName(subject: string, names: readonly string[]): boolean {
+  let said = plainWords(subject.replace(/^(?:this|the|our|that) /, ""));
+  if (!said) return false;
+  const known = new Set(
+    names.map(plainWords).filter((name) => name.length >= 3 && !NOT_A_PROJECT_NAME.test(name)),
   );
+  if (known.has(said)) return true;
+  const bare = subject.replace(NOUN_AFTER_NAME, "");
+  if (bare === subject) return false;
+  said = plainWords(bare.replace(/^(?:this|the|our|that) /, ""));
+  return known.has(said);
+}
+
+/** The question without its framing, lower-cased, for the shapes above. */
+function overviewCore(query: string): string {
+  let q = query
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[?!.\s]+$/g, "");
+  q = q.replace(OVERVIEW_LEAD, "").replace(OVERVIEW_POLITE, "");
+  return q.replace(OVERVIEW_TAIL, "").trim();
+}
+
+/** What a question shaped like an overview request is asking about, or null when it has no such shape. */
+export function overviewSubject(query: string): string | null {
+  const core = overviewCore(query);
+  for (const shape of OVERVIEW_SHAPES) {
+    const match = shape.exec(core);
+    if (match?.[1]) return match[1].trim();
+  }
+  return null;
+}
+
+/**
+ * Whether a question asks what the loaded project is, and how it was asked.
+ *
+ * - `classic`: the wording this has always recognized. With no README at the
+ *   top of the material, the Card is silent rather than quote whichever file
+ *   says "project".
+ * - `wider`: other wordings of the same question ("what is this repo for",
+ *   "summarize the project", "what does this API do"), and the project asked
+ *   about by name. `names` are the names it goes by: the loaded folder, the
+ *   space. These are answered from the README when there is one, and are
+ *   otherwise left to the stages that answered them before.
+ *
+ * The subject has to be the whole project and nothing else, as before:
+ * "what is this project's terraform" and "what does the retry service do" are
+ * questions about terraform and about a service.
+ */
+export function projectOverviewAsk(query: string, names: readonly string[] = []): "classic" | "wider" | null {
+  const q = query.trim().replace(/[?!.]+$/g, "").trim();
+  if (CLASSIC_OVERVIEW.test(q)) return "classic";
+  const subject = overviewSubject(query);
+  if (!subject) return null;
+  if (PROJECT_NOUN.test(subject)) return "wider";
+  return isProjectName(subject, names) ? "wider" : null;
 }
 
 /**

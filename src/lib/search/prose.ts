@@ -271,6 +271,186 @@ export function proseOf(source: Source): Prose | null {
   return { description, capabilities, listLead, more };
 }
 
+/**
+ * Sections of a README that say how to get, run or change the project. A
+ * sentence under one of them is an instruction, not a statement of what the
+ * project is, however complete a sentence it is.
+ */
+const SETUP_SECTION =
+  /^(?:install|getting started|get started|quick ?start|set ?up\b|usage\b|how to (?:use|run|install|build|deploy)\b|run(?:ning)?\b|develop|local development|build|test|deploy|contribut|licen[sc]e|change ?log|release|requirements|prerequisites|dependencies|configur|config\b|troubleshoot|faq\b|support\b|credits|acknowledg|authors|maintainers|roadmap|todo\b|table of contents|contents\b|toc\b|examples?\b|commands\b|scripts\b|environment|docker|community|sponsors|backers|security\b|code of conduct|links\b|resources\b|see also|references?\b)/i;
+
+/** How a sentence opens when it tells the reader to do something, or points somewhere else. */
+const INSTRUCTION =
+  /^(?:run|install|clone|see|click|note|open|download|copy|make sure|ensure|first|then|next|finally|to (?:install|run|use|get|start|build|deploy|contribute|learn)\b|check out|visit|read|refer|please|for (?:more|details|further)\b|you (?:can|will|need|must|should|may)\b|if you\b|once\b|after\b|before\b|when you\b|welcome\b|thanks\b|thank you\b|licensed\b|copyright\b|made with\b)/i;
+
+/** A line that is only badges and images says nothing. */
+function onlyImages(line: string): boolean {
+  const rest = line
+    .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .trim();
+  return rest.length === 0 && line.trim().length > 0;
+}
+
+/** "zt-rio replays failed events": the sentence opens with the project's own name. */
+function opensWithName(text: string, names: readonly string[]): boolean {
+  const lower = text.toLowerCase();
+  return names.some((name) => {
+    const own = name.trim().toLowerCase();
+    return own.length >= 2 && lower.startsWith(own) && /^[\s,:'’]/.test(lower.slice(own.length));
+  });
+}
+
+/**
+ * A sentence starts with a capital, and a project named in lower case is the
+ * one exception: its README opens "zt-rio replays…". The rest of the gate is
+ * the same one every spoken claim passes.
+ */
+function states(text: string, names: readonly string[]): boolean {
+  if (INSTRUCTION.test(text)) return false;
+  if (isDescriptive(text)) return true;
+  return opensWithName(text, names) && isDescriptive(`${text[0].toUpperCase()}${text.slice(1)}`);
+}
+
+/**
+ * The line a README puts directly under its title is where it says what the
+ * project is, often as a phrase with no verb and no full stop: "A console for
+ * replaying failed webhook events". Accepted there and nowhere else.
+ */
+function isTagline(text: string, names: readonly string[]): boolean {
+  if (text.length < 16 || text.length > 240) return false;
+  if (INSTRUCTION.test(text)) return false;
+  if (/[=;{}|<>]|\(\)|=>|^https?:|\?$|:$/.test(text)) return false;
+  if (!/^[A-Z0-9]/.test(text) && !opensWithName(text, names)) return false;
+  if (!balanced(text)) return false;
+  const words = text.split(/\s+/).filter(Boolean);
+  return words.length >= 4 && words.some((word) => /^[a-z]{3,}/.test(word));
+}
+
+/**
+ * What a README, or an overview document, states about the project, in the
+ * order it states it. The first is the description; the rest are the
+ * sentences that follow it.
+ *
+ * `proseOf` reads any file's opening prose and was written for docstrings. A
+ * README is Markdown, and the same sentence gate reads it wrongly in both
+ * directions: "**Event console** is a tool…" is refused for not starting with
+ * a capital, and "Run npm install and then npm start." is accepted as a
+ * description because it is a full sentence. So this reads the document as a
+ * document: badges, tables, lists, code fences and front matter are not
+ * prose; a wrapped paragraph is one paragraph; a quoted tagline is prose; and
+ * a section about installing or running the project is not about what it is.
+ *
+ * Still extractive. Every span is a sentence the file wrote, with the range
+ * it was read from, and a file that states nothing gives nothing.
+ * `names` are what the project is called, for a sentence that opens with one.
+ */
+export function projectStatements(source: Source, names: readonly string[] = [], limit = 3): ProseSpan[] {
+  const own = [...names];
+  const units: Array<{ text: Mapped; lead: boolean }> = [];
+  let buffer: Mapped[] = [];
+  let fenced = false;
+  let frontMatter = false;
+  let sawTitle = false;
+  /** A heading other than the title has been passed. */
+  let sawSection = false;
+  /** The first paragraph has not been read yet. */
+  let leadOpen = true;
+  /** The level of the setup heading being skipped, or 0. */
+  let skipping = 0;
+
+  const flush = () => {
+    if (buffer.length > 0 && skipping === 0) {
+      units.push({ text: joinMapped(buffer, " "), lead: leadOpen && !sawSection });
+      leadOpen = false;
+    }
+    buffer = [];
+  };
+  const heading = (level: number, text: string) => {
+    flush();
+    if (level === 1 && !sawTitle && !sawSection) {
+      sawTitle = true;
+      skipping = 0;
+      const title = plain(text);
+      if (title) own.push(title);
+      return;
+    }
+    sawSection = true;
+    // A heading inside a setup section is still setup.
+    if (skipping > 0 && level > skipping) return;
+    skipping = SETUP_SECTION.test(plain(text).replace(/^[^A-Za-z0-9]+/, "")) ? level : 0;
+  };
+
+  linesOf(mappedSlice(source.content, 0, 8000)).forEach((raw, index) => {
+    let line = trimMapped(raw);
+    if (index === 0 && line.text === "---") {
+      frontMatter = true;
+      return;
+    }
+    if (frontMatter) {
+      if (line.text === "---" || line.text === "...") frontMatter = false;
+      return;
+    }
+    if (/^(?:```|~~~)/.test(line.text)) {
+      flush();
+      fenced = !fenced;
+      return;
+    }
+    if (fenced) return;
+    if (!line.text) {
+      flush();
+      return;
+    }
+    const atx = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line.text);
+    if (atx) {
+      heading(atx[1].length, atx[2]);
+      return;
+    }
+    if (/^(?:={3,}|-{3,}|~{3,}|\^{3,}|\*{3,}|_{3,})$/.test(line.text)) {
+      // Under exactly one line of text this is that line's underline: a heading.
+      if (buffer.length === 1 && /^[=\-~^]/.test(line.text)) {
+        const title = buffer[0].text;
+        buffer = [];
+        heading(line.text[0] === "=" ? 1 : 2, title);
+      } else {
+        flush();
+      }
+      return;
+    }
+    // A quoted line is prose: "> A console for replaying failed webhooks".
+    for (let depth = 0; depth < 3 && line.text.startsWith(">"); depth += 1) {
+      line = trimMapped(stripLeading(line, />\s?/));
+    }
+    if (
+      !line.text ||
+      /^(?:\[!|<|\|)/.test(line.text) ||
+      BULLET.test(line.text) ||
+      /^\d+[.)]\s/.test(line.text) ||
+      line.text.endsWith(":") ||
+      onlyImages(line.text)
+    ) {
+      flush();
+      return;
+    }
+    buffer.push(line);
+  });
+  flush();
+
+  const out: ProseSpan[] = [];
+  for (const unit of units) {
+    const sentences = sentencesIn(unit.text);
+    for (let i = 0; i < sentences.length && out.length < limit; i += 1) {
+      const span = proseSpan(sentences[i]);
+      // Never truncate: a sentence too long to say is dropped, not clipped.
+      if (!span || span.text.length > 240) continue;
+      const tagline = unit.lead && i === 0 && out.length === 0 && isTagline(span.text, own);
+      if (tagline || states(span.text, own)) out.push(span);
+    }
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 /** Drops the trailing colon from a list lead-in, keeping its coordinates. */
 function sliceColon(line: Mapped): Mapped {
   return line.text.endsWith(":")

@@ -4,7 +4,7 @@ import type { StoredSource } from "../context/types.ts";
 import { isPdfSource, isTextSource } from "../context/types.ts";
 import type { Hit, IndexedChunk, RepoPack } from "../repo/types.ts";
 import { expandRetrievalQuery } from "./spoken.ts";
-import { retrieveHits, retrieveHitsOptionsForPack } from "./retrieve.ts";
+import { overviewTiers, retrieveHits, retrieveHitsOptionsForPack } from "./retrieve.ts";
 import type { RetrievalScope } from "./retrieval-scope.ts";
 import type { VectorStore } from "./vector-store.ts";
 
@@ -67,6 +67,24 @@ export function assertSpaceWorkspace(space: SpaceRecord, workspaceId: string = r
 }
 
 /** Shared retrieval entry used by store.search() — space-scoped, filter-before-rank. */
+/**
+ * The words retrieval is run with for a question.
+ *
+ * A short question is taken for a follow-up and searched together with the
+ * question before it ("why three?" after "how are exports retried?"). "What
+ * is this project?" is just as short and is not a follow-up: it names its own
+ * subject, and searched with another question in front of it, it is no longer
+ * recognized as the question the README answers. It is searched as asked.
+ */
+export function spaceRetrievalQuery(
+  query: string,
+  previousQuestion: string | null | undefined,
+  chunks: readonly IndexedChunk[],
+): string {
+  if (overviewTiers(query, chunks)) return query.trim();
+  return expandRetrievalQuery(query, previousQuestion);
+}
+
 export async function runSpaceScopedRetrieval(input: {
   query: string;
   previousQuestion?: string | null;
@@ -85,7 +103,7 @@ export async function runSpaceScopedRetrieval(input: {
   const workspaceId = input.workspaceId ?? currentWorkspaceId() ?? defaultWorkspaceId();
   const scope = buildSearchRetrievalScope(input.spaceState, workspaceId);
   return retrieveHits(
-    expandRetrievalQuery(input.query, input.previousQuestion),
+    spaceRetrievalQuery(input.query, input.previousQuestion, input.chunks),
     input.chunks,
     {
       ...retrieveHitsOptionsForPack(input.pack, scope, {

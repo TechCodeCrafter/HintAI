@@ -25,7 +25,8 @@ import { verifyEvidenceSpan } from "./evidence-span.ts";
 import { evidenceFitsShape, shapeGap, shapeOf, statesCause } from "./intent.ts";
 import { SILENCE, type Silence, notStated, silent, unknownTerms } from "./silence.ts";
 import { withConsidered } from "./considered.ts";
-import { asksAboutWholeApp, isArchitectureQuery, isProjectOverviewQuery } from "./question.ts";
+import { rootNames, rootsOfPack } from "./project-docs.ts";
+import { asksAboutWholeApp, isArchitectureQuery, projectOverviewAsk } from "./question.ts";
 import { FAST_PATH_MIN_SCORE } from "./answer-fast-path.ts";
 import { isTestEvidencePath } from "./retrieve.ts";
 import { contentWords, normalizeSpokenQuestion } from "./spoken.ts";
@@ -1253,12 +1254,11 @@ export function questionChips(pack: RepoPack): string[] {
       "Who touched the auth flow?",
     ];
   }
-  const files = pack.files.filter((f) => !/(__init__|__main__|\.md$)/i.test(f.path));
-  const chips = ["What is the architecture of this application?", "What does this API do?"];
-  for (const file of files.slice(0, 2)) {
-    chips.push(`What does ${file.path} do?`);
-  }
-  return chips.slice(0, 3);
+  // None for material a person loads. A question worth suggesting is one a
+  // statement in the files answers, and that cannot be known from the file
+  // list. The ones that used to be here ("What does this API do?", "What does
+  // <file> do?") asked for the code to be explained, which is not the product.
+  return [];
 }
 
 /**
@@ -1431,8 +1431,22 @@ function compose(
   openFile?: string | null,
   context?: LocalCardContext,
 ): Card {
-  if (isProjectOverviewQuery(canonical)) {
-    return readmeOverviewCard(pack, query, latencyMs);
+  // "What is this project?" is answered from the README at the top of the
+  // loaded folder, by whatever name the project is asked about: the folder's,
+  // the space's.
+  const material = context?.material;
+  const names = [
+    pack.name,
+    ...(material?.sources.map((source) => source.displayName) ?? []),
+    ...rootNames(rootsOfPack(pack, material)),
+  ];
+  const overview = projectOverviewAsk(canonical, names);
+  if (overview) {
+    const card = readmeOverviewCard(pack, query, latencyMs, { material });
+    // The wording this has always recognized stays with this Card, spoken or
+    // silent. A wider wording stays with it when there was a README or an
+    // overview document to read; with none, it is answered as it was before.
+    if (card.say || overview === "classic" || card.reason !== SILENCE.notDescribed.reason) return card;
   }
   // The structural card reads the README and shallow entry points, and takes no
   // hits. That is right for "how does this app work" and wrong for "how does the

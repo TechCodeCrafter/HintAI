@@ -4,6 +4,8 @@ Browser meeting copilot for live calls. Load your material once. When someone as
 
 **Cite or silence.** Every spoken word is backed by a citation into your material, or the card stays empty with a specific reason. There is no general-knowledge tier and no “generate when the files can’t answer” path.
 
+**Not a repo chat tool.** MeetHint answers from statements in your files: a sentence in a README, a line in a doc, a value in a config file. On a call it does not explain code and it does not summarize a repository. Asked “what is this project about?” of a folder that holds only source code, it stays silent and says the files are code. Load the README and docs that say what you would want to say.
+
 This is not a thin RAG wrapper. The search layer alone is ~8,300 lines of implementation (plus tests) across 80+ modules under `src/lib/search/` — hybrid retrieval, an evidence model with byte-level coordinates, shape-aware admission, offline exact extraction, and LLM-assisted synthesis that must pass **`verifyClaim`** (bag-of-words plus negation, numeric, and phrase-order checks) before it can speak.
 
 For the full design (listening, persistence, benchmarks, known gaps), see **[ARCHITECTURE.md](./ARCHITECTURE.md)**. For build order and vocabulary, see **[ROADMAP.md](./ROADMAP.md)**. For tenant isolation and RLS decisions, see **[docs/TENANT-ISOLATION.md](./docs/TENANT-ISOLATION.md)**. For adversarial red teaming, see **[docs/RED-TEAM.md](./docs/RED-TEAM.md)**.
@@ -12,11 +14,20 @@ For the full design (listening, persistence, benchmarks, known gaps), see **[ARC
 
 ## The product loop
 
-This is the only loop that defines whether MeetHint works:
+**Hear → cite or silence, on a second screen.** This is the only loop that defines whether MeetHint works:
 
 1. **Hear** the other person ask a question on a live call.
 2. **Retrieve** against the material you loaded.
-3. **Show** the right cited line on a second screen before the room moves on.
+3. **Cite or stay silent** on a second screen before the room moves on: the line to say with the file and line it came from, or nothing and the reason why.
+
+Every question ends one of two ways, and the session receipt and the search details panel say which:
+
+| Outcome | What happened |
+|---|---|
+| **Answered from cited statement** | The Card said a line that was checked word by word against the statement it cites. |
+| **Silent — no citable statement** | Nothing loaded states the answer in words that can be cited, so nothing was said. The Card gives the reason. |
+
+Silence is a designed output. A question that goes silent is the loop working, not a gap for a model to fill. Work that makes the Card say more by checking less is out of scope.
 
 **What works today:** share the meeting tab with audio checked + laptop mic; **Chrome or Edge**; on-device Whisper ASR; Search fires on questions; **O** opens overlay on a second monitor; `/relay` mirrors the Card on a phone. There is no embedded Zoom/Meet preview — you share the tab yourself.
 
@@ -51,6 +62,8 @@ spoken question
 ```
 
 An optional model key helps combine passages **from numbered chunks only**. If the model returns no verifiable citations, the pipeline falls through to offline extraction or silence. `localCard` success and silence never consume the free-tier daily quota; only a cited LLM-backed answer does.
+
+**One exception, and it is outside the loop.** A question typed on purpose, outside a meeting, that names a piece of code (“what does `retryFailedEvent` do?”) gets one stage ahead of the rest: the function is read from the loaded file and a model explains it (`explain-code.ts`). The Card is badged “Explained from your code”, its citation reads “Explained” and not “Verified”, and the receipt lists it apart from cited statements, because the wording is the model's and is not checked. A question heard in a meeting never reaches this stage. It is not the product, and it is not a path to widen.
 
 ---
 

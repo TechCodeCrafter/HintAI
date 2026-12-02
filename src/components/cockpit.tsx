@@ -90,6 +90,8 @@ import { isWeakPack, type FolderLoadOptions } from "@/lib/repo/folder";
 import { IndexChip } from "@/components/index-chip";
 import { ListenButton } from "@/components/listen-button";
 import { LexicalOnlyNote } from "@/components/lexical-only-note";
+import { CARD_EMPTY_LINE, LOOP_LINE, QUESTION_PLACEHOLDER, SECOND_SCREEN_LINE } from "@/lib/product-loop";
+import { CodeHeavyHint } from "@/components/code-heavy-hint";
 import { IndexSummaryNote } from "@/components/index-summary-note";
 import { SourceFileList } from "@/components/source-file-list";
 import { useIndexedFileCount } from "@/components/use-indexed-file-count";
@@ -461,7 +463,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
               size="sm"
               data-testid="session-receipt-open"
               aria-label="Session receipt"
-              title="Questions, cited answers, and unsupported items from this session"
+              title="Each question from this session: answered from a cited statement, or silent"
               disabled={answerHistory.length === 0}
               onClick={() => setReceiptOpen(true)}
             >
@@ -1825,6 +1827,9 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
                   <Mic className="size-6" aria-hidden="true" />
                 </div>
                 <p className="text-[15px] font-medium text-fg">Start listening</p>
+                <p className="max-w-sm text-[13px] leading-relaxed text-body" data-testid="room-empty-loop">
+                  {LOOP_LINE}
+                </p>
                 <p className="max-w-sm text-[13px] leading-relaxed text-muted">
                   Tap Listen and allow the mic. On phone or tablet, speak your question or type it below. On desktop
                   Chrome, you can also share the meeting tab with audio.
@@ -1863,7 +1868,7 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
               }
             }}
             rows={2}
-            placeholder={demo ? "Why does that retry three times?" : "What is the architecture of this application?"}
+            placeholder={demo ? "Why does that retry three times?" : QUESTION_PLACEHOLDER}
             className="ground-input ground-question text-fg"
           />
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1972,6 +1977,8 @@ function CardPane({
         onOpen={onOpenConsidered}
       />
     ) : null;
+  // Before the first question: what will be here, and how to put it on a second screen.
+  const cardEmpty = compact ? CARD_EMPTY_LINE : `${CARD_EMPTY_LINE} ${SECOND_SCREEN_LINE}`;
   // A Card with a silence kind says what to do next, and opens to the files
   // behind it. A Card with none (a store-level state, old history) keeps the banner.
   const guided = !speaking && Boolean(card?.silence);
@@ -2091,7 +2098,7 @@ function CardPane({
                       />
                     ) : (
                       <p data-testid="card-reason" className="text-[15px] leading-relaxed text-body">
-                        {card?.reason ?? "Ask a question about this pack. Small talk stays in Room."}
+                        {card?.reason ?? cardEmpty}
                       </p>
                     )}
                     {needsApiKey(card?.reason) ? (
@@ -2117,13 +2124,15 @@ function CardPane({
             </EvidenceCard>
           ) : (
             <p data-testid="card-reason" className="text-[15px] leading-relaxed text-body">
-              {card?.reason ?? "Ask a question about this pack. Small talk stays in Room."}
+              {card?.reason ?? cardEmpty}
             </p>
           )}
           {searchDetailsOn ? <SearchDetailsPanel /> : null}
           <AnswerHistory onOpenCited={onOpenCited} overlay={overlay} />
         </div>
         <div className="shrink-0 space-y-3 px-5 py-4">
+          {/* Not in the floating window: that one is on screen during the call, and has no room to spare. */}
+          {compact ? null : <CodeHeavyHint />}
           <BetaSearchScopeNote spaceName={pack.name} sourceCount={indexedFileCount} ready={searchReady} />
           {chips.length > 0 ? (
             <>
