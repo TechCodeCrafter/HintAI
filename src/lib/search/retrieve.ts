@@ -18,7 +18,8 @@ import {
 import { semanticRetrieve } from "./semantic-retrieve.ts";
 import type { VectorStore } from "./vector-store.ts";
 import { getVectorStore } from "./vector-access.ts";
-import { asksAboutWholeApp, isProjectOverviewQuery } from "./question.ts";
+import { type OverviewTier, overviewTier, rootNames, rootsOfChunks } from "./project-docs.ts";
+import { asksAboutWholeApp, isProjectOverviewQuery, overviewSubject } from "./question.ts";
 import {
   declaredSymbols,
   symbolKey,
@@ -405,7 +406,6 @@ type FileInfo = {
   words: Bag;
   entryPoint: boolean;
   lambda: boolean;
-  readme: boolean;
   behavior: boolean;
   office: boolean;
   test: boolean;
@@ -480,7 +480,6 @@ function fileInfoOf(chunkPath: string): FileInfo {
     words: bagOf(toWords(chunkPath)),
     entryPoint: ENTRY_POINT_PATH.test(path),
     lambda: /container-lambdas\//.test(path),
-    readme: /^readme\.(md|mdx|rst|txt)$/i.test(path),
     behavior: isBehaviorPath(path),
     // Office uploads only — do not boost README/ADR markdown inside code repos.
     office: /\.(docx|pptx|ppt|xlsx|csv)$/i.test(path),
@@ -836,6 +835,39 @@ function phraseFilter(phrase: string): (idx: Indexed) => boolean {
 const MAX_PER_FILE = RETRIEVAL_WEIGHTS.maxChunksPerFile;
 const MAX_PER_FILE_KIND = 2;
 
+/**
+ * For a question that asks what the loaded project is: how much each chunk's
+ * file is the place a project says that (`overviewTier`). Null for any other
+ * question, which is ranked as it always was.
+ *
+ * The README at the top of a loaded folder is found from the paths, because a
+ * folder is stored under a prefix made from its name: the README of
+ * `rdb-windchill-mcp` is `rdb-windchill-mcp/README.md`. The folder's name is
+ * also a name the project can be asked about by.
+ *
+ * A commit message that touched the README is not the README, so only a
+ * chunk of a file's own text has a tier.
+ */
+export function overviewTiers(
+  query: string,
+  chunks: readonly IndexedChunk[],
+): ((chunk: Pick<IndexedChunk, "path" | "kind">) => OverviewTier) | null {
+  // Most questions have no such shape, and then the paths are not read at all.
+  if (overviewSubject(query) === null && !isProjectOverviewQuery(query)) return null;
+  const roots = rootsOfChunks(chunks);
+  if (!isProjectOverviewQuery(query, rootNames(roots))) return null;
+  const byPath = new Map<string, OverviewTier>();
+  return (chunk) => {
+    if (chunk.kind !== "code") return 0;
+    let tier = byPath.get(chunk.path);
+    if (tier === undefined) {
+      tier = overviewTier(chunk.path, roots);
+      byPath.set(chunk.path, tier);
+    }
+    return tier;
+  };
+}
+
 export function retrieve(query: string, chunks: IndexedChunk[], limit = 6, signals?: RankSignals): Hit[] {
   trimVocabulary();
   const terms = tokenize(query);
@@ -857,7 +889,7 @@ export function retrieve(query: string, chunks: IndexedChunk[], limit = 6, signa
     /\barchitecture\b|\bstructure\b|\boverview\b|how is (?:this|the|it) (?:built|organized|structured)|what does (?:this|the|our) (?:app|application|service|project|repo|codebase|product|platform|tool|system) do/.test(
       q,
     );
-  const wantsOverview = isProjectOverviewQuery(query);
+  const overview = overviewTiers(query, chunks);
   // "Why seven lambdas?" used to rank a "7)" step list inside one function.
   const wantsLambdaFleet =
     /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten) lambdas?\b|\bwhy (?:are |do )?(?:there |you doing |we (?:have |use )?)?\w* ?lambdas\b/.test(
@@ -1007,10 +1039,20 @@ export function retrieve(query: string, chunks: IndexedChunk[], limit = 6, signa
     if (wantsLambdaFleet && file.lambda) {
       add("lambdaFleet", RETRIEVAL_WEIGHTS.apiShapePath);
     }
-    if (wantsOverview && file.readme) {
-      add("readmeOverview", RETRIEVAL_WEIGHTS.pathMatch);
-    }
-    if ((named.length > 0 || wantsShape || wantsLambdaFleet) && chunk.kind === "code" && chunk.startLine <= 8) {
+    // "What is this project?" is answered where a project says what it is: the
+    // README at its top, then the overview documents beside it, then its other
+    // top-level documents. These are flat, not scaled by the text: the question
+    // shares no word with the sentence that answers it.
+    const tier = overview ? overview(chunk) : 0;
+    if (tier === 3) add("readmeOverview", RETRIEVAL_WEIGHTS.pathMatch);
+    else if (tier === 2) add("overviewDoc", RETRIEVAL_WEIGHTS.overviewDoc);
+    else if (tier === 1) add("topLevelDoc", RETRIEVAL_WEIGHTS.topLevelDoc);
+    // A README states what the project is at its top, not in its tenth section.
+    if (
+      (named.length > 0 || wantsShape || wantsLambdaFleet || tier >= 2) &&
+      chunk.kind === "code" &&
+      chunk.startLine <= 8
+    ) {
       add("fileHead", RETRIEVAL_WEIGHTS.fileHead);
     }
     // Behavior questions prefer the file that performs the work over the route
@@ -1088,7 +1130,12 @@ export function retrieve(query: string, chunks: IndexedChunk[], limit = 6, signa
     const rest = sorted.slice(1).reduce((sum, h) => sum + h.score, 0);
     return { path, hits: sorted, score: best + Math.min(0.5 * best, 0.2 * rest) };
   });
+  // For "what is this project", a file's tier comes before its score: code that
+  // happens to say "project" or "service" does not outrank the README.
+  const fileTier = (list: Hit[]) => (overview ? Math.max(...list.map(overview)) : 0);
   files.sort((a, b) => {
+    const tiers = fileTier(b.hits) - fileTier(a.hits);
+    if (tiers !== 0) return tiers;
     if (wantsLambdaFleet) {
       const aWorker = /container-lambdas\//.test(a.path) ? 1 : 0;
       const bWorker = /container-lambdas\//.test(b.path) ? 1 : 0;
@@ -1124,7 +1171,7 @@ export function retrieve(query: string, chunks: IndexedChunk[], limit = 6, signa
     }
   }
   // Diversity decides which chunks survive; score decides how they rank.
-  return out.sort((a, b) => b.score - a.score);
+  return out.sort((a, b) => (overview ? overview(b) - overview(a) : 0) || b.score - a.score);
 }
 
 export type RetrieveHitsOptions = {
@@ -1290,7 +1337,13 @@ export async function hybridRetrieve(
       score: combineScores(hit.lexicalScore ?? 0, hit.semanticScore ?? 0, hit.structuralScore ?? 0),
     })),
   );
-  combined.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  // The other two channels know nothing about what kind of file a chunk is in.
+  // For "what is this project", the README and the documents at the top stay
+  // ahead of code those channels scored, as they are in the lexical ranking.
+  const overview = overviewTiers(query, chunks);
+  combined.sort(
+    (a, b) => (overview ? overview(b) - overview(a) : 0) || b.score - a.score || a.id.localeCompare(b.id),
+  );
   // Each channel ranks on its own, and the semantic and structural channels
   // have no per-file limit, so the union can be one file several times over.
   // This is the last step before the hits reach routeSearchAnswer, localCard

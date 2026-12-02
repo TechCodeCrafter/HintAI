@@ -1,5 +1,6 @@
 import { ScanSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OUTCOME_LABEL, outcomeOfStage } from "@/lib/search/answer-outcome";
 import {
   SCORE_PARTS,
   explainOutcomeLine,
@@ -68,6 +69,7 @@ export function SearchDetailsPanel() {
 
 function Details({ details }: { details: SearchDetails }) {
   const stage = stageLabel(details.stage);
+  const outcome = outcomeOfStage(stage);
   const named = [...details.namedSymbols, ...details.namedPaths];
   return (
     <>
@@ -95,6 +97,12 @@ function Details({ details }: { details: SearchDetails }) {
             {details.totalMs != null ? (
               <span className="search-details-ms tabular-nums">{Math.round(details.totalMs)} ms</span>
             ) : null}
+          </dd>
+        </div>
+        <div>
+          <dt>Outcome</dt>
+          <dd data-testid="search-details-outcome" data-outcome={outcome}>
+            {OUTCOME_LABEL[outcome]}
           </dd>
         </div>
         {named.length > 0 ? (

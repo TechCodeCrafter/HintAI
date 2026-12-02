@@ -15,6 +15,7 @@ import { ContextShell } from "@/components/context-shell";
 import { HomeProof } from "@/components/home-proof";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { NO_SPACES_LINE } from "@/lib/product-loop";
 import { PageHeader } from "@/components/ui/page-header";
 import { formatSpaceCounts, spaceHasSources, spaceStatusLabel } from "@/lib/context/kinds";
 import { migrateLegacyPack, readSavedPack } from "@/lib/context/migration";
@@ -278,7 +279,7 @@ export function ContextHome() {
             <EmptyState
               icon={<BookOpen aria-hidden />}
               title="No Knowledge Spaces yet"
-              description="Create a Knowledge Space to add repos, folders, files, or PDFs."
+              description={NO_SPACES_LINE}
               action={{ label: "+ Create a Knowledge Space", href: "/create", testId: "create-space-empty" }}
               testId="space-list-empty"
             />

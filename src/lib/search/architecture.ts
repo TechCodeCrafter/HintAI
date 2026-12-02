@@ -1,8 +1,11 @@
+import type { SpaceMaterialView } from "@/lib/context/material-view";
 import type { Card, Citation, RepoFile, RepoPack } from "@/lib/repo/types";
 import { provenanceLabel } from "./cite.ts";
 import { textEvidence, verifyClaim } from "./evidence.ts";
-import { type ProseSpan, capabilityList, countWord, proseOf } from "./prose.ts";
+import { type ProjectTop, projectTops, relativeToRoot, rootNames, rootsOfPack } from "./project-docs.ts";
+import { type ProseSpan, capabilityList, countWord, projectStatements, proseOf } from "./prose.ts";
 import { sayable } from "./say.ts";
+import { SILENCE, overviewGap } from "./silence.ts";
 
 type Purpose = { file: RepoFile; description: ProseSpan; capabilities: ProseSpan[] };
 
@@ -138,7 +141,7 @@ function silent(query: string, latencyMs: number, reason: string): Card {
   return { say: null, reason, citations: [], query, latencyMs, source: "local" };
 }
 
-const ROOT_README = /^readme\.(md|mdx|rst|txt)$/i;
+/** The architecture document at the top of a folder, read after its README. */
 const ARCHITECTURE_DOC = /^(?:docs\/)?architecture\.md$/i;
 
 function briefingSpans(file: RepoFile, limit: number): ProseSpan[] {
@@ -149,12 +152,15 @@ function briefingSpans(file: RepoFile, limit: number): ProseSpan[] {
 
 const MD_LINK = /\[[^\]]+\]\(([^)\s]+)\)/g;
 
-/** The first in-repo doc a README names. Web links and files already opened are skipped. */
-function linkedDoc(readme: RepoFile, pack: RepoPack, opened: Set<string>): RepoFile | null {
+/**
+ * The first in-repo doc a README names. A link is written relative to the
+ * README, which sits at `root`. Web links and files already opened are skipped.
+ */
+function linkedDoc(readme: RepoFile, pack: RepoPack, root: string, opened: Set<string>): RepoFile | null {
   for (const match of readme.content.matchAll(MD_LINK)) {
     const path = match[1].split("#")[0].replace(/^\.\//, "");
     if (!path || /^https?:/i.test(path)) continue;
-    const file = pack.files.find((item) => item.path === path);
+    const file = pack.files.find((item) => item.path === `${root}${path}`);
     if (!file || opened.has(file.path)) continue;
     return file;
   }
@@ -192,36 +198,22 @@ function toolRows(file: RepoFile, limit: number): ProseSpan[] {
   return rows;
 }
 
-/**
- * The files Cursor opens for "what is this project": the root README, then the
- * architecture doc. Each spoken sentence is one the file already wrote.
- * A nested inventory that merely contains the word "project" does not get a turn.
- * Silence when the root README does not state what the project is.
- */
-export function readmeOverviewCard(pack: RepoPack, query: string, latencyMs: number): Card {
-  const readme = pack.files.find((item) => ROOT_README.test(item.path));
-  const readmeSpans = readme ? briefingSpans(readme, 3) : [];
-  if (!readme || readmeSpans.length === 0) {
-    return silent(query, latencyMs, "Nothing in this material says what it does.");
-  }
-  const architecture = pack.files.find((item) => ARCHITECTURE_DOC.test(item.path));
-  const pieces: Array<{ file: RepoFile; span: ProseSpan }> = readmeSpans.map((span) => ({ file: readme, span }));
-  const opened = new Set<string>([readme.path]);
-  if (architecture) {
-    opened.add(architecture.path);
-    for (const span of briefingSpans(architecture, 2)) pieces.push({ file: architecture, span });
-  }
-  const linked = linkedDoc(readme, pack, opened);
-  if (linked) {
-    opened.add(linked.path);
-    for (const span of briefingSpans(linked, 1)) pieces.push({ file: linked, span });
-  }
-  for (const span of toolRows(readme, 4)) pieces.push({ file: readme, span });
+type Piece = { file: RepoFile; span: ProseSpan };
 
+/**
+ * A Card that says the pieces, each one a sentence its file wrote, with one
+ * citation per file. Pieces are dropped from the end until what is left can be
+ * said and every word of it is backed. Null when not even the first can be.
+ */
+function spokenPieces(pack: RepoPack, pieces: Piece[], query: string, latencyMs: number): Card | null {
   for (let count = pieces.length; count >= 1; count -= 1) {
     const chosen = pieces.slice(0, count);
-    const say = sayable(chosen.map((piece) => piece.span.text).join(" "));
-    if (!say) continue;
+    const text = chosen.map((piece) => piece.span.text).join(" ");
+    const spoken = sayable(text);
+    if (!spoken) continue;
+    // A sentence is said with a capital, except when it opens with a name the
+    // file writes in lower case: "zt-rio replays…" is not "Zt-rio replays…".
+    const say = /^[a-z]/.test(text) && spoken.slice(1) === text.slice(1) ? text : spoken;
     const evidence = [];
     const citations: Citation[] = [];
     let built = true;
@@ -260,7 +252,96 @@ export function readmeOverviewCard(pack: RepoPack, query: string, latencyMs: num
     if (!built || !verifyClaim(say, evidence).ok) continue;
     return { say, citations, evidence, query, latencyMs, source: "local" };
   }
-  return silent(query, latencyMs, "Nothing in this material says what it does.");
+  return null;
+}
+
+/** A README that states what the project is, with the documents it is read alongside. */
+function readmePieces(pack: RepoPack, top: ProjectTop, readme: RepoFile, stated: ProseSpan[]): Piece[] {
+  const pieces: Piece[] = stated.map((span) => ({ file: readme, span }));
+  const opened = new Set<string>([readme.path]);
+  const architecture = pack.files.find((item) => {
+    const place = relativeToRoot(item.path, [top.root]);
+    return place !== null && ARCHITECTURE_DOC.test(place.rel);
+  });
+  if (architecture) {
+    opened.add(architecture.path);
+    for (const span of briefingSpans(architecture, 2)) pieces.push({ file: architecture, span });
+  }
+  const linked = linkedDoc(readme, pack, top.root, opened);
+  if (linked) {
+    opened.add(linked.path);
+    for (const span of briefingSpans(linked, 1)) pieces.push({ file: linked, span });
+  }
+  for (const span of toolRows(readme, 4)) pieces.push({ file: readme, span });
+  return pieces;
+}
+
+function wordsOf(text: string): string {
+  return ` ${(text.toLowerCase().match(/[a-z0-9]+/g) ?? []).join(" ")} `;
+}
+
+export type OverviewContext = {
+  /** The loaded material, when there is more to it than the pack: one entry per loaded folder. */
+  material?: SpaceMaterialView;
+  /** The top of each loaded folder, for a caller that already knows them. Worked out from the above when absent. */
+  roots?: readonly string[];
+};
+
+/**
+ * The files Cursor opens for "what is this project": the README at the top of
+ * the loaded folder, then the architecture doc. Each spoken sentence is one
+ * the file already wrote. A nested inventory that merely contains the word
+ * "project" does not get a turn.
+ *
+ * "The top" is the directory the folder's files share, not the start of the
+ * path: a loaded folder is stored under a prefix made from its name. When the
+ * README does not state what the project is, an overview document beside it
+ * (`docs/overview.md`, `ABOUT.md`) is read the same way, and its statement is
+ * what is said and cited.
+ *
+ * Silent when none of them says. The reason names the files that were read,
+ * so "there is a README and it does not say" is told apart from "there is
+ * nothing here to read".
+ */
+export function readmeOverviewCard(
+  pack: RepoPack,
+  query: string,
+  latencyMs: number,
+  context: OverviewContext = {},
+): Card {
+  const roots = context.roots ?? rootsOfPack(pack, context.material);
+  const names = [pack.name, ...rootNames(roots)];
+  // With more than one folder loaded, the one the question names is read first.
+  const asked = wordsOf(query);
+  const named = (top: ProjectTop) => {
+    const name = wordsOf(rootNames([top.root])[0] ?? "");
+    return name.trim().length >= 3 && asked.includes(name) ? 1 : 0;
+  };
+  const tops = projectTops(pack, roots).sort((a, b) => named(b) - named(a));
+
+  /** Read for this question, and stated nothing that could be said. */
+  const silentFiles: RepoFile[] = [];
+  for (const top of tops) {
+    if (!top.readme) continue;
+    const stated = projectStatements(top.readme, names, 3);
+    const card =
+      stated.length > 0 ? spokenPieces(pack, readmePieces(pack, top, top.readme, stated), query, latencyMs) : null;
+    if (card) return card;
+    silentFiles.push(top.readme);
+  }
+  for (const top of tops) {
+    for (const doc of top.docs) {
+      const stated = projectStatements(doc, names, 3);
+      const card =
+        stated.length > 0
+          ? spokenPieces(pack, stated.map((span) => ({ file: doc, span })), query, latencyMs)
+          : null;
+      if (card) return card;
+      silentFiles.push(doc);
+    }
+  }
+  if (silentFiles.length === 0) return silent(query, latencyMs, SILENCE.notDescribed.reason);
+  return silent(query, latencyMs, overviewGap(silentFiles.map((file) => file.path)).reason);
 }
 
 /**
@@ -279,7 +360,7 @@ export function architectureCard(pack: RepoPack, query: string, latencyMs: numbe
   // Purpose comes from a file, never from the directory tree.
   const purpose = purposeCandidates(pack).map(spokenLine).find(Boolean);
   if (!purpose) {
-    return silent(query, latencyMs, "Nothing in this material says what it does.");
+    return silent(query, latencyMs, SILENCE.notDescribed.reason);
   }
 
   const framework = frameworkOf(pack);
@@ -319,7 +400,7 @@ export function architectureCard(pack: RepoPack, query: string, latencyMs: numbe
     end: Math.max(...used.map((p) => p.end)),
     normalizedText: say,
   });
-  if (!span) return silent(query, latencyMs, "Nothing in this material says what it does.");
+  if (!span) return silent(query, latencyMs, SILENCE.notDescribed.reason);
 
   // The rest of the sentence is drawn from the file tree, not from prose. Those
   // names are declared here so the support check can tell a directory this pack
@@ -335,7 +416,7 @@ export function architectureCard(pack: RepoPack, query: string, latencyMs: numbe
     ...(main?.parts ?? []),
   ];
   if (!verifyClaim(say, [span], structural).ok) {
-    return silent(query, latencyMs, "Nothing in this material says what it does.");
+    return silent(query, latencyMs, SILENCE.notDescribed.reason);
   }
 
   // One citation, for the one thing that was read. A second chip naming a

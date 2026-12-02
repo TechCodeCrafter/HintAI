@@ -24,7 +24,9 @@ export type SilenceKind =
   /** The model could not be reached or did not return a usable response. */
   | "transport"
   /** The question asked what a piece of code does, and no explanation of it could be given. */
-  | "not-explained";
+  | "not-explained"
+  /** The closest files are source code, and none of them states the answer in words. */
+  | "code-only";
 
 export type Silence = { kind: SilenceKind; reason: string };
 
@@ -46,6 +48,7 @@ export const SILENCE = {
   testsOnly: because("not-stated", "Only the tests describe that. Nothing loaded says what it does."),
   noSentence: because("not-stated", "Found a related file, but nothing in it states this in words I can cite."),
   notStated: because("not-stated", "Found related material, but nothing in it states an answer I can cite."),
+  notDescribed: because("not-stated", "Nothing in this material says what it does."),
   offSubject: because(
     "not-stated",
     "The closest material is about something else, so there is nothing to cite for this.",
@@ -136,6 +139,89 @@ export function notExplained(gap: ExplainGap): Silence {
       );
   }
 }
+
+/**
+ * What a silent search had to read, when all of it was source code.
+ *
+ * - `closest`: retrieval ranked files for the question, and every one of the
+ *   `files` it ranked highest is source code.
+ * - `loaded`: retrieval ranked nothing, and every one of the `files` that are
+ *   loaded is source code.
+ *
+ * Counted by the caller from the hits and the loaded material. Nothing here
+ * reads the code, and nothing here says what the code does.
+ */
+export type CodeOnly = { scope: "closest" | "loaded"; files: number };
+
+/** What to do about it. The answer has to be written down somewhere before it can be cited. */
+export const CODE_ONLY_STEP = "Add a README, an overview document, or comments that state the answer.";
+
+/**
+ * The reason for a Card that is silent because what it had to read is code.
+ * Code shows what a program does; it does not say, in a sentence that can be
+ * quoted, what a project is for. The reason says that and stops: it does not
+ * describe the code, and it ends in the step that would make an answer citable.
+ */
+export function codeOnly(found: CodeOnly): Silence {
+  const one = found.files === 1;
+  const what =
+    found.scope === "closest"
+      ? one
+        ? "The closest file is code"
+        : "The closest files are code"
+      : one
+        ? "The only loaded file is code"
+        : "Every loaded file is code";
+  const gap = one ? "it does not state this" : "none of them states this";
+  return because("code-only", `${what}, and ${gap} in words I can cite. ${CODE_ONLY_STEP}`);
+}
+
+/** The step that ends every reason built by `overviewGap`. */
+const OVERVIEW_GAP_STEP = "that says what the project is.";
+
+/**
+ * The reason for a Card that is silent on "what is this project" when a README
+ * or an overview document is loaded and was read, and does not say.
+ *
+ * `paths` are the files that were read for it, the README first. Naming them
+ * is the point: the room can see that the README was found, that the answer is
+ * not in it, and which file a sentence has to be added to. Nothing here says
+ * what those files do contain.
+ */
+export function overviewGap(paths: readonly string[]): Silence {
+  const read = paths.map((path) => path.trim()).filter(Boolean);
+  if (read.length === 0) return SILENCE.notDescribed;
+  const gap = "what this project is in words I can cite.";
+  if (read.length === 1) {
+    return because(
+      "not-stated",
+      `${read[0]} is loaded, but it does not say ${gap} Add a sentence to it ${OVERVIEW_GAP_STEP}`,
+    );
+  }
+  const step = `Add a sentence to one of them ${OVERVIEW_GAP_STEP}`;
+  if (read.length === 2) {
+    return because("not-stated", `${read[0]} and ${read[1]} are loaded, but neither says ${gap} ${step}`);
+  }
+  const more = read.length - 2;
+  return because(
+    "not-stated",
+    `${read[0]}, ${read[1]} and ${more} more overview ${more === 1 ? "document" : "documents"} are loaded, but none of them says ${gap} ${step}`,
+  );
+}
+
+/**
+ * The sentences that say only "nothing was found to cite". One of these, about
+ * files that are all code, is what `codeOnly` says more precisely. A reason
+ * that names a finer cause (only the tests describe it, the material is about
+ * something else, a word that is in no file) is never replaced.
+ */
+const GENERIC_REASONS: ReadonlySet<string> = new Set([
+  SILENCE.noMatch.reason,
+  SILENCE.weakMatch.reason,
+  SILENCE.noSentence.reason,
+  SILENCE.notStated.reason,
+  SILENCE.notDescribed.reason,
+]);
 
 const DETAIL_CAP = 80;
 
@@ -302,6 +388,8 @@ export function silenceGuidance(
         shows,
       };
     case "not-stated":
+      // Already names the file that was read and the sentence to add to it.
+      if (reason?.endsWith(OVERVIEW_GAP_STEP)) return { headline: reason, detail: null, shows };
       return {
         headline: hits
           ? "Read the closest files and none states this. Check top hits, or add the document that does."
@@ -351,6 +439,17 @@ export function silenceGuidance(
         detail: beyond(reason),
         shows,
       };
+    case "code-only": {
+      // The reason `codeOnly` wrote is the cause and the step, so it is the line.
+      const own = reason?.endsWith(CODE_ONLY_STEP) ?? false;
+      return {
+        headline: own
+          ? (reason as string)
+          : `The files read for this are code, and none of them states it. ${CODE_ONLY_STEP}`,
+        detail: own ? null : beyond(reason),
+        shows,
+      };
+    }
   }
 }
 
@@ -374,6 +473,15 @@ export type SilenceInput = {
    * explained. Left out for every other question.
    */
   explain?: ExplainGap | null;
+  /** Set when everything the search had to read is source code. See `CodeOnly`. */
+  code?: CodeOnly | null;
+  /**
+   * True when the question is about the project as a whole ("what is this
+   * project about?"). Such a question shares no words with the code it is
+   * about, so no match and a weak match mean "it is all code" for it. For a
+   * question with a subject of its own they mean what they say.
+   */
+  wholeProject?: boolean;
 };
 
 /**
@@ -388,13 +496,24 @@ export type SilenceInput = {
  *    composer can: the composer only looked for a line to cite.
  * 5. The composer's own reason. It read the hits and knows what was missing.
  * 6. The model read the hits and declined, with no composer to say more.
+ *
+ * When everything there was to read is source code (`input.code`), the plain
+ * "nothing found to cite" of 2, 5 and 6 is said as that instead: the files are
+ * code, none states the answer, add something that does. "Related files were
+ * read and none states it" becomes that for any question. "No match" and "weak
+ * match" become that only for a question about the project as a whole.
  */
 export function explainSilence(input: SilenceInput): Silence {
   if (input.indexedChunks === 0 && input.hitCount === 0) return SILENCE.nothingIndexed;
 
-  if (input.failFast === "no-hits" || input.hitCount === 0) return SILENCE.noMatch;
+  const code = input.code ?? null;
+  const wholeProjectCode = input.wholeProject ? code : null;
+
+  if (input.failFast === "no-hits" || input.hitCount === 0) {
+    return wholeProjectCode ? codeOnly(wholeProjectCode) : SILENCE.noMatch;
+  }
   if (input.failFast === "off-topic") return SILENCE.offTopic;
-  if (input.failFast === "weak") return SILENCE.weakMatch;
+  if (input.failFast === "weak") return wholeProjectCode ? codeOnly(wholeProjectCode) : SILENCE.weakMatch;
 
   const modelError = input.modelError?.trim();
   if (modelError && !input.modelDeclined) return transportSilence(modelError);
@@ -402,7 +521,11 @@ export function explainSilence(input: SilenceInput): Silence {
   if (input.explain) return notExplained(input.explain);
 
   const local = input.local?.reason?.trim();
-  if (local) return because(input.local?.silence ?? "not-stated", local);
+  if (local) {
+    const kind = input.local?.silence ?? "not-stated";
+    const said = GENERIC_REASONS.has(local) ? (kind === "not-stated" ? code : wholeProjectCode) : null;
+    return said ? codeOnly(said) : because(kind, local);
+  }
 
-  return SILENCE.notStated;
+  return code ? codeOnly(code) : SILENCE.notStated;
 }

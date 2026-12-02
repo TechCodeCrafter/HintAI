@@ -25,6 +25,8 @@ import { modelFallbackNote } from "@/lib/search/silence";
 import { EvidenceCard } from "@/components/evidence-view";
 import { WhyAnswer } from "@/components/why-answer";
 import { LexicalOnlyNote } from "@/components/lexical-only-note";
+import { ASK_PAGE_LINE } from "@/lib/product-loop";
+import { CodeHeavyHint } from "@/components/code-heavy-hint";
 
 export function AskPanel({ spaceId }: { spaceId: string }) {
   const { ready: vaultReady } = useAccountVaultReady();
@@ -85,7 +87,9 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
           <p className="mh-eyebrow">Ask</p>
           <h1 className="mh-display text-4xl sm:text-5xl">{pack.name}</h1>
           <BetaSearchScopeNote spaceName={pack.name} sourceCount={indexedFileCount} ready={ready} />
-          <p className="text-xs text-muted">Test search here — Live is the core experience during your call.</p>
+          <p className="text-xs text-muted" data-testid="ask-loop">
+            {ASK_PAGE_LINE}
+          </p>
         </div>
         {indexing ? <ProductStateAlert state={productState("indexing")} /> : null}
         {noSources ? <ProductStateAlert state={productState("no-knowledge")} /> : null}
@@ -96,6 +100,7 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
             onIncludeAll={() => void includeAllSourcesInSearch()}
           />
         ) : null}
+        {ready ? <CodeHeavyHint /> : null}
 
         <form
           className="space-y-3"

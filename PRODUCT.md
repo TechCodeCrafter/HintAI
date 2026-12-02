@@ -24,6 +24,8 @@ Success: the user speaks only what their files support; silence is a designed ou
 
 **Cite or silence.** Every spoken word is backed by a citation into the user's material, or the card stays empty. There is no general-knowledge tier and no “generate when the files can't answer” path.
 
+**Not a repo chat tool.** The loop is hear → cite or silence, on a second screen. Answers are statements from the loaded files. On a call the product does not explain code and does not summarize a repository; a folder of source code with no README or docs gets silence and the reason.
+
 ## Operating context
 
 - Files are read with the File API and indexed in the browser; user folders are not uploaded by default.
@@ -39,6 +41,8 @@ Keyboard-first cockpit (Search, Listen, overlay). Live captions and cited cards 
 - Product name: **MeetHint** (`meethint.ai`)
 - Contract phrase: **Cite or silence** / **Cite it, or stay silent.**
 - Never promise answers from general knowledge or generation when files cannot answer.
+- Never promise to explain code or to summarize a repo or project. Say what the product does: it hears a question and shows a cited line, or stays silent.
+- A question ends as **Answered from cited statement** or **Silent — no citable statement**. Use those words in receipts and diagnostics.
 
 Canonical product nouns (see [ROADMAP.md](./ROADMAP.md)):
 

@@ -1,24 +1,26 @@
 import type { AnswerHistoryItem } from "./answer-history.ts";
+import { OUTCOME_LABEL, outcomeOfAnswer, saidWithCitation, type AnswerOutcome } from "./answer-outcome.ts";
 import { citationChipText } from "./cite.ts";
 
+/** One question, and how it ended: `outcome` is what the receipt says about it. */
 export type SessionReceiptEntry =
-  | { kind: "answered"; item: AnswerHistoryItem }
-  | { kind: "unsupported"; item: AnswerHistoryItem };
+  | { kind: "answered"; outcome: "cited" | "explained"; item: AnswerHistoryItem }
+  | { kind: "unsupported"; outcome: "silent"; item: AnswerHistoryItem };
 
 export type SessionReceipt = {
   spaceName: string;
   generatedAt: string;
   entries: SessionReceiptEntry[];
+  /** Questions that got something said: cited statements and explanations together. */
   answeredCount: number;
   unsupportedCount: number;
+  /** How many questions ended each way. They add up to `entries.length`. */
+  outcomes: Record<AnswerOutcome, number>;
 };
 
 /** A receipt line may only claim an answer when citations back it (cite-or-silence). */
 export function isReceiptAnswer(item: AnswerHistoryItem): boolean {
-  if (!item.say?.trim()) return false;
-  if (item.badge === "generated") return false;
-  if (item.badge === "synthesized" && item.citations.length === 0) return false;
-  return item.citations.length > 0;
+  return saidWithCitation(item);
 }
 
 export function buildSessionReceipt(
@@ -27,17 +29,30 @@ export function buildSessionReceipt(
   at = new Date(),
 ): SessionReceipt {
   const chronological = [...items].sort((a, b) => a.timestamp - b.timestamp);
-  const entries: SessionReceiptEntry[] = chronological.map((item) =>
-    isReceiptAnswer(item) ? { kind: "answered", item } : { kind: "unsupported", item },
-  );
-  const answeredCount = entries.filter((row) => row.kind === "answered").length;
+  const entries: SessionReceiptEntry[] = chronological.map((item) => {
+    const outcome = outcomeOfAnswer(item);
+    return outcome === "silent" ? { kind: "unsupported", outcome, item } : { kind: "answered", outcome, item };
+  });
+  const outcomes: Record<AnswerOutcome, number> = { cited: 0, explained: 0, silent: 0 };
+  for (const entry of entries) outcomes[entry.outcome] += 1;
   return {
     spaceName,
     generatedAt: at.toISOString(),
     entries,
-    answeredCount,
-    unsupportedCount: entries.length - answeredCount,
+    answeredCount: outcomes.cited + outcomes.explained,
+    unsupportedCount: outcomes.silent,
+    outcomes,
   };
+}
+
+/** "2 answered from a cited statement · 1 silent", and how many were explained when any were. */
+export function receiptTally(receipt: SessionReceipt, separator = " · "): string {
+  const { cited, explained, silent } = receipt.outcomes;
+  return [
+    `${cited} answered from a cited statement`,
+    `${silent} silent`,
+    ...(explained > 0 ? [`${explained} explained from cited code`] : []),
+  ].join(separator);
 }
 
 function formatTime(timestamp: number): string {
@@ -53,7 +68,8 @@ function formatCitations(item: AnswerHistoryItem): string[] {
 
 /**
  * Plain-text session receipt — safe to paste into email or Slack.
- * Unsupported questions are listed without invented answers.
+ * Each question carries its outcome. A silent one is listed with its reason
+ * and no answer.
  */
 export function formatSessionReceiptText(receipt: SessionReceipt): string {
   const lines: string[] = [
@@ -61,7 +77,7 @@ export function formatSessionReceiptText(receipt: SessionReceipt): string {
     `Knowledge Space: ${receipt.spaceName}`,
     `Generated: ${new Date(receipt.generatedAt).toLocaleString()}`,
     "",
-    `Summary: ${receipt.answeredCount} cited answer${receipt.answeredCount === 1 ? "" : "s"}, ${receipt.unsupportedCount} unsupported question${receipt.unsupportedCount === 1 ? "" : "s"}`,
+    `Summary: ${receiptTally(receipt, ", ")}`,
     "",
   ];
 
@@ -76,6 +92,7 @@ export function formatSessionReceiptText(receipt: SessionReceipt): string {
     const { item } = entry;
     lines.push(`--- ${index}. ${formatTime(item.timestamp)} ---`);
     lines.push(`Question: ${item.query}`);
+    lines.push(`Outcome: ${OUTCOME_LABEL[entry.outcome]}`);
     if (entry.kind === "answered") {
       lines.push(`Answer: ${item.say}`);
       const cites = formatCitations(item);
@@ -83,16 +100,21 @@ export function formatSessionReceiptText(receipt: SessionReceipt): string {
         lines.push("Evidence:");
         for (const cite of cites) lines.push(`  • ${cite}`);
       }
-    } else {
-      lines.push("Answer: Not supported — no cited evidence in authorized material.");
+    } else if (item.reason?.trim()) {
+      lines.push(`Reason: ${item.reason.trim()}`);
     }
     lines.push("");
   }
 
   lines.push(
     "—",
-    "Every answer above is backed by the cited source coordinates in your Knowledge Space.",
-    "Questions marked unsupported had no speakable, cited evidence.",
+    `${OUTCOME_LABEL.cited}: the line was checked word by word against the cited source in your Knowledge Space.`,
+    `${OUTCOME_LABEL.silent}: nothing loaded states the answer in words that can be cited, so nothing was said.`,
   );
+  if (receipt.outcomes.explained > 0) {
+    lines.push(
+      `${OUTCOME_LABEL.explained}: the wording is the model's and was not checked. It is not a cited statement.`,
+    );
+  }
   return lines.join("\n");
 }
