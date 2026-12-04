@@ -120,3 +120,71 @@ export function dayLogContent(entries: ActivityLogEntry[], date: Date): string {
 export function filterOutActivityLogChunks<T extends { path: string }>(chunks: T[]): T[] {
   return chunks.filter((chunk) => !isActivityLogPath(chunk.path));
 }
+
+/**
+ * Timestamp pattern in activity log markdown headers.
+ * Matches "## YYYY-MM-DD HH:MM (UTC±X)" or "## YYYY-MM-DD HH:MM (UTC±X:XX)"
+ */
+const TIMESTAMP_PATTERN = /^## (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) \(UTC([+-])(\d+)(?::(\d{2}))?\)$/;
+
+/**
+ * Parse a timestamp string from activity log format back to a Date.
+ * Returns null if the string doesn't match the expected format.
+ */
+function parseActivityLogTimestamp(header: string): number | null {
+  const match = header.match(TIMESTAMP_PATTERN);
+  if (!match) return null;
+
+  const [, year, month, day, hours, minutes, sign, offsetHours, offsetMins] = match;
+  const y = parseInt(year, 10);
+  const mo = parseInt(month, 10) - 1;
+  const d = parseInt(day, 10);
+  const h = parseInt(hours, 10);
+  const m = parseInt(minutes, 10);
+
+  const offsetH = parseInt(offsetHours, 10);
+  const offsetM = parseInt(offsetMins ?? "0", 10);
+  const totalOffsetMinutes = (offsetH * 60 + offsetM) * (sign === "+" ? 1 : -1);
+
+  const utc = Date.UTC(y, mo, d, h, m);
+  return utc - totalOffsetMinutes * 60 * 1000;
+}
+
+export type ParsedActivityLogEntry = {
+  content: string;
+  createdAt: number;
+};
+
+/**
+ * Extract activity log entries from pack files.
+ * Parses markdown files under ACTIVITY_LOG_PREFIX to recover entry content and timestamps.
+ */
+export function extractEntriesFromPackFiles(
+  files: Array<{ path: string; content: string }>,
+): ParsedActivityLogEntry[] {
+  const entries: ParsedActivityLogEntry[] = [];
+
+  for (const file of files) {
+    if (!isActivityLogPath(file.path)) continue;
+
+    const sections = file.content.split(/(?=^## )/m);
+    for (const section of sections) {
+      const lines = section.split("\n");
+      const header = lines[0]?.trim();
+      if (!header?.startsWith("## ")) continue;
+
+      const createdAt = parseActivityLogTimestamp(header);
+      if (createdAt === null) continue;
+
+      const content = lines
+        .slice(1)
+        .join("\n")
+        .trim();
+      if (!content) continue;
+
+      entries.push({ content, createdAt });
+    }
+  }
+
+  return entries.sort((a, b) => b.createdAt - a.createdAt);
+}
