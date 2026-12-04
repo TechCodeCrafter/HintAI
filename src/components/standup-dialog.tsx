@@ -1,19 +1,19 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { ClipboardList, Copy, Check, Loader2, X, AlertTriangle, User } from "lucide-react";
+import { ClipboardList, Copy, Check, Loader2, X, AlertTriangle, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { 
-  generateStandup, 
-  commitsFromLast24Hours, 
+import {
+  generateStandup,
+  commitsFromLast24Hours,
   filterCommitsByAuthor,
-  detectAuthor,
   commitsFromMostRecentDay,
+  extractUniqueAuthors,
+  notesFromLast24Hours,
 } from "@/lib/standup/generate";
-import type { StandupDraft, RepoCommit, STANDUP_CONSENT_KEY, STANDUP_AUTHOR_KEY } from "@/lib/standup/types";
+import type { StandupDraft, RepoCommit, AuthorIdentity, STANDUP_CONSENT_KEY } from "@/lib/standup/types";
 
 const CONSENT_KEY = "meethint.standup.consentAcknowledged";
-const AUTHOR_KEY = "meethint.standup.preferredAuthor";
 
 function readConsent(): boolean {
   try {
@@ -26,22 +26,6 @@ function readConsent(): boolean {
 function writeConsent(): void {
   try {
     localStorage.setItem(CONSENT_KEY, "true");
-  } catch {
-    // Storage not available
-  }
-}
-
-function readPreferredAuthor(): string | null {
-  try {
-    return localStorage.getItem(AUTHOR_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writePreferredAuthor(author: string): void {
-  try {
-    localStorage.setItem(AUTHOR_KEY, author);
   } catch {
     // Storage not available
   }
@@ -68,19 +52,20 @@ export function StandupDialog({
   const [consentAcknowledged, setConsentAcknowledged] = useState(readConsent);
   const [useMostRecentDay, setUseMostRecentDay] = useState(false);
 
-  // Detect author from commits or use saved preference
-  const detectedAuthor = detectAuthor(commits);
-  const preferredAuthor = readPreferredAuthor();
-  const author = preferredAuthor ?? detectedAuthor ?? "Unknown";
+  const authors = extractUniqueAuthors(commits);
+  const [selectedAuthor, setSelectedAuthor] = useState<AuthorIdentity | null>(null);
 
-  // Filter commits by author
-  const authorCommits = filterCommitsByAuthor(commits, author);
+  const author = selectedAuthor;
+  const matchByEmail = author ? author.email.length > 0 : false;
+  const authorKey = author ? (matchByEmail ? author.email : author.name) : "";
+
+  const authorCommits = author ? filterCommitsByAuthor(commits, authorKey, matchByEmail) : [];
   const recentCommits = commitsFromLast24Hours(authorCommits);
   const mostRecentDayResult = commitsFromMostRecentDay(authorCommits);
+  const recentNotes = notesFromLast24Hours(activityLogEntries);
 
   const hasRecentCommits = recentCommits.length > 0;
-  const hasAnyCommits = authorCommits.length > 0;
-  const hasNotes = (activityLogEntries?.length ?? 0) > 0;
+  const hasNotes = recentNotes.length > 0;
 
   useEffect(() => {
     if (!open) return;
@@ -100,17 +85,17 @@ export function StandupDialog({
   }
 
   async function handleGenerate() {
+    if (!author) return;
+
     setGenerating(true);
     setError(null);
     setDraft(null);
 
-    // Save the author preference
-    writePreferredAuthor(author);
-
     const result = await generateStandup(
       {
         commits,
-        authorFilter: author,
+        authorFilter: authorKey,
+        matchByEmail,
         activityLogEntries,
       },
       { useMostRecentDay },
@@ -140,6 +125,7 @@ export function StandupDialog({
     setDraft(null);
     setError(null);
     setUseMostRecentDay(false);
+    setSelectedAuthor(null);
     onClose();
   }
 
@@ -181,10 +167,11 @@ export function StandupDialog({
                 <div className="flex gap-2">
                   <AlertTriangle className="size-4 shrink-0 text-warn" />
                   <div className="space-y-2">
-                    <p className="text-sm font-medium text-fg">Data sent to model provider</p>
+                    <p className="text-sm font-medium text-fg">Data sent to AI provider</p>
                     <p className="text-xs text-muted">
-                      Generating a standup sends your commit messages, file paths, and notes 
-                      to the configured model provider (xAI, OpenAI, or Anthropic).
+                      Generating a standup sends your <strong>commit messages</strong>,{" "}
+                      <strong>file paths</strong>, and <strong>notes</strong> to the configured
+                      AI provider (xAI, OpenAI, or Anthropic).
                     </p>
                   </div>
                 </div>
@@ -198,66 +185,103 @@ export function StandupDialog({
           {/* Main content - shown after consent */}
           {consentAcknowledged && !draft && !error && (
             <div className="space-y-3">
-              {/* Author info */}
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <User className="size-3.5" />
-                <span>Filtering commits by: <span className="font-medium text-fg">{author}</span></span>
-              </div>
-
-              <div className="rounded-lg border border-line bg-surface p-3">
-                {hasRecentCommits ? (
-                  <p className="text-sm text-muted">
-                    {recentCommits.length} commit{recentCommits.length !== 1 ? "s" : ""}{" "}
-                    {hasNotes && <>and {activityLogEntries?.length} note{(activityLogEntries?.length ?? 0) !== 1 ? "s" : ""} </>}
-                    from the last 24 hours.
-                  </p>
+              {/* Author picker */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-fg">Select your author identity</label>
+                {authors.length === 0 ? (
+                  <p className="text-xs text-muted">No commits found in this space.</p>
                 ) : (
-                  <div className="space-y-2">
-                    <p className="text-sm text-muted">
-                      No commits from the last 24 hours.
-                    </p>
-                    {mostRecentDayResult && (
-                      <p className="text-xs text-muted">
-                        Most recent: {mostRecentDayResult.commits.length} commit{mostRecentDayResult.commits.length !== 1 ? "s" : ""}{" "}
-                        on {mostRecentDayResult.date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}.
-                      </p>
-                    )}
+                  <div className="relative">
+                    <select
+                      value={selectedAuthor ? `${selectedAuthor.email}|||${selectedAuthor.name}` : ""}
+                      onChange={(e) => {
+                        if (!e.target.value) {
+                          setSelectedAuthor(null);
+                          return;
+                        }
+                        const [email, name] = e.target.value.split("|||");
+                        const found = authors.find(
+                          (a) => a.email === email && a.name === name,
+                        );
+                        setSelectedAuthor(found ?? null);
+                      }}
+                      className="w-full appearance-none rounded-md border border-line bg-surface px-3 py-2 pr-8 text-sm text-fg focus:outline-none focus:ring-1 focus:ring-brand"
+                    >
+                      <option value="">Choose an author…</option>
+                      {authors.map((a) => (
+                        <option key={a.raw} value={`${a.email}|||${a.name}`}>
+                          {a.name} {a.email ? `<${a.email}>` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
                   </div>
                 )}
               </div>
 
-              {/* Option to use most recent day */}
-              {!hasRecentCommits && mostRecentDayResult && (
-                <label className="flex items-center gap-2 text-xs text-muted">
-                  <input
-                    type="checkbox"
-                    checked={useMostRecentDay}
-                    onChange={(e) => setUseMostRecentDay(e.target.checked)}
-                    className="size-3.5 rounded border-line"
-                  />
-                  Use most recent day with commits
-                </label>
-              )}
+              {author && (
+                <>
+                  <div className="rounded-lg border border-line bg-surface p-3">
+                    {hasRecentCommits ? (
+                      <p className="text-sm text-muted">
+                        {recentCommits.length} commit{recentCommits.length !== 1 ? "s" : ""}
+                        {hasNotes && (
+                          <>
+                            {" "}and {recentNotes.length} note{recentNotes.length !== 1 ? "s" : ""}
+                          </>
+                        )}{" "}
+                        from the last 24 hours.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        <p className="text-sm text-muted">No commits from the last 24 hours.</p>
+                        {mostRecentDayResult && (
+                          <p className="text-xs text-muted">
+                            Most recent: {mostRecentDayResult.commits.length} commit
+                            {mostRecentDayResult.commits.length !== 1 ? "s" : ""} on{" "}
+                            {mostRecentDayResult.date.toLocaleDateString(undefined, {
+                              weekday: "long",
+                              month: "short",
+                              day: "numeric",
+                            })}
+                            .
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
-              <Button
-                onClick={() => void handleGenerate()}
-                disabled={generating || (!hasRecentCommits && !useMostRecentDay && !hasNotes)}
-                className="w-full"
-              >
-                {generating ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" />
-                    Generating...
-                  </>
-                ) : (
-                  "Generate Draft"
-                )}
-              </Button>
+                  {!hasRecentCommits && mostRecentDayResult && (
+                    <label className="flex items-center gap-2 text-xs text-muted">
+                      <input
+                        type="checkbox"
+                        checked={useMostRecentDay}
+                        onChange={(e) => setUseMostRecentDay(e.target.checked)}
+                        className="size-3.5 rounded border-line"
+                      />
+                      Use most recent day with commits
+                    </label>
+                  )}
 
-              {!hasRecentCommits && !useMostRecentDay && !hasNotes && (
-                <p className="text-center text-xs text-muted">
-                  Nothing to report yet.
-                </p>
+                  <Button
+                    onClick={() => void handleGenerate()}
+                    disabled={generating || (!hasRecentCommits && !useMostRecentDay && !hasNotes)}
+                    className="w-full"
+                  >
+                    {generating ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        Generating...
+                      </>
+                    ) : (
+                      "Generate Draft"
+                    )}
+                  </Button>
+
+                  {!hasRecentCommits && !useMostRecentDay && !hasNotes && (
+                    <p className="text-center text-xs text-muted">Nothing to report yet.</p>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -280,19 +304,21 @@ export function StandupDialog({
                   <span className="text-xs font-medium text-warn">DRAFT</span>
                 </div>
                 <div className="rounded-lg border-2 border-dashed border-warn/40 bg-surface p-4">
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">
-                    {draft.text}
-                  </p>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">{draft.text}</p>
                 </div>
               </div>
 
               <div className="flex items-center justify-between">
                 <p className="text-xs text-muted">
-                  Based on {draft.sources.commitCount} commit{draft.sources.commitCount !== 1 ? "s" : ""}
+                  Based on {draft.sources.commitCount} commit
+                  {draft.sources.commitCount !== 1 ? "s" : ""}
                   {draft.sources.activityLogCount > 0 && (
-                    <> and {draft.sources.activityLogCount} note{draft.sources.activityLogCount !== 1 ? "s" : ""}</>
-                  )}
-                  {" "}by {draft.author}
+                    <>
+                      {" "}and {draft.sources.activityLogCount} note
+                      {draft.sources.activityLogCount !== 1 ? "s" : ""}
+                    </>
+                  )}{" "}
+                  by {draft.author}
                 </p>
                 <Button variant="quiet" size="sm" onClick={() => void handleCopy()}>
                   {copied ? (

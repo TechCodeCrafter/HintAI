@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { 
+import {
   commitsFromLast24Hours,
   filterCommitsByAuthor,
-  detectAuthor,
   commitsFromMostRecentDay,
+  parseAuthor,
+  extractUniqueAuthors,
+  notesFromLast24Hours,
+  notesHaveTodayContent,
+  notesHaveBlockerContent,
+  enforceNoInvention,
 } from "../generate.ts";
 import type { RepoCommit } from "../types.ts";
 
@@ -14,7 +19,7 @@ function makeCommit(overrides: Partial<RepoCommit> & { sha: string }): RepoCommi
   return {
     sha: overrides.sha,
     message: overrides.message ?? "Test commit",
-    author: overrides.author ?? "dev@example.com",
+    author: overrides.author ?? "Dev <dev@example.com>",
     date: overrides.date ?? new Date(now - 2 * 60 * 60 * 1000).toISOString(),
     files: overrides.files ?? ["src/index.ts"],
   };
@@ -26,8 +31,8 @@ test("commitsFromLast24Hours filters commits by date", () => {
     makeCommit({ sha: "def456", date: new Date(now - 48 * 60 * 60 * 1000).toISOString() }),
   ];
 
-  const recent = commitsFromLast24Hours(commits);
-  
+  const recent = commitsFromLast24Hours(commits, now);
+
   assert.equal(recent.length, 1);
   assert.equal(recent[0].sha, "abc123");
 });
@@ -37,8 +42,8 @@ test("commitsFromLast24Hours returns empty array when no recent commits", () => 
     makeCommit({ sha: "abc123", date: new Date(now - 48 * 60 * 60 * 1000).toISOString() }),
   ];
 
-  const recent = commitsFromLast24Hours(commits);
-  
+  const recent = commitsFromLast24Hours(commits, now);
+
   assert.equal(recent.length, 0);
 });
 
@@ -47,57 +52,89 @@ test("commitsFromLast24Hours handles edge case at exactly 24 hours", () => {
     makeCommit({ sha: "edge", date: new Date(now - 24 * 60 * 60 * 1000 + 1000).toISOString() }),
   ];
 
-  const recent = commitsFromLast24Hours(commits);
-  
+  const recent = commitsFromLast24Hours(commits, now);
+
   assert.equal(recent.length, 1);
 });
 
-test("filterCommitsByAuthor filters by author name (case-insensitive)", () => {
-  const commits: RepoCommit[] = [
-    makeCommit({ sha: "1", author: "Alice Smith <alice@example.com>" }),
-    makeCommit({ sha: "2", author: "Bob Jones <bob@example.com>" }),
-    makeCommit({ sha: "3", author: "alice smith <alice@work.com>" }),
-  ];
+test("parseAuthor extracts name and email from git author string", () => {
+  const result = parseAuthor("Alice Smith <alice@example.com>");
 
-  const filtered = filterCommitsByAuthor(commits, "alice");
-  
-  assert.equal(filtered.length, 2);
-  assert.ok(filtered.every((c) => c.author.toLowerCase().includes("alice")));
+  assert.equal(result.name, "Alice Smith");
+  assert.equal(result.email, "alice@example.com");
+  assert.equal(result.raw, "Alice Smith <alice@example.com>");
 });
 
-test("filterCommitsByAuthor filters by email", () => {
+test("parseAuthor handles plain email as author", () => {
+  const result = parseAuthor("alice@example.com");
+
+  assert.equal(result.name, "alice@example.com");
+  assert.equal(result.email, "alice@example.com");
+});
+
+test("parseAuthor handles name without email", () => {
+  const result = parseAuthor("Alice Smith");
+
+  assert.equal(result.name, "Alice Smith");
+  assert.equal(result.email, "");
+});
+
+test("filterCommitsByAuthor exact match on email (not substring)", () => {
   const commits: RepoCommit[] = [
-    makeCommit({ sha: "1", author: "Dev <dev@company.com>" }),
-    makeCommit({ sha: "2", author: "Other <other@company.com>" }),
+    makeCommit({ sha: "1", author: "Alice <alice@example.com>" }),
+    makeCommit({ sha: "2", author: "Bob <bob@example.com>" }),
+    makeCommit({ sha: "3", author: "Alice Work <alice@work.example.com>" }),
   ];
 
-  const filtered = filterCommitsByAuthor(commits, "dev@company");
-  
+  const filtered = filterCommitsByAuthor(commits, "alice@example.com", true);
+
   assert.equal(filtered.length, 1);
   assert.equal(filtered[0].sha, "1");
 });
 
-test("detectAuthor returns most recent commit author", () => {
+test("filterCommitsByAuthor exact match on name (not substring)", () => {
   const commits: RepoCommit[] = [
-    makeCommit({ sha: "1", author: "Old Author", date: new Date(now - 48 * 60 * 60 * 1000).toISOString() }),
-    makeCommit({ sha: "2", author: "Recent Author", date: new Date(now - 2 * 60 * 60 * 1000).toISOString() }),
-    makeCommit({ sha: "3", author: "Middle Author", date: new Date(now - 24 * 60 * 60 * 1000).toISOString() }),
+    makeCommit({ sha: "1", author: "Alice <alice@example.com>" }),
+    makeCommit({ sha: "2", author: "Alice Smith <alice2@example.com>" }),
+    makeCommit({ sha: "3", author: "Bob <bob@example.com>" }),
   ];
 
-  const author = detectAuthor(commits);
-  
-  assert.equal(author, "Recent Author");
+  const filtered = filterCommitsByAuthor(commits, "Alice", false);
+
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].sha, "1");
 });
 
-test("detectAuthor returns null for empty commits", () => {
-  const author = detectAuthor([]);
-  assert.equal(author, null);
+test("filterCommitsByAuthor is case-insensitive", () => {
+  const commits: RepoCommit[] = [
+    makeCommit({ sha: "1", author: "Alice <ALICE@Example.COM>" }),
+    makeCommit({ sha: "2", author: "Bob <bob@example.com>" }),
+  ];
+
+  const filtered = filterCommitsByAuthor(commits, "alice@example.com", true);
+
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].sha, "1");
+});
+
+test("extractUniqueAuthors deduplicates by email", () => {
+  const commits: RepoCommit[] = [
+    makeCommit({ sha: "1", author: "Alice <alice@example.com>" }),
+    makeCommit({ sha: "2", author: "Alice Smith <alice@example.com>" }),
+    makeCommit({ sha: "3", author: "Bob <bob@example.com>" }),
+  ];
+
+  const authors = extractUniqueAuthors(commits);
+
+  assert.equal(authors.length, 2);
+  const emails = authors.map((a) => a.email.toLowerCase()).sort();
+  assert.deepEqual(emails, ["alice@example.com", "bob@example.com"]);
 });
 
 test("commitsFromMostRecentDay returns commits from the most recent calendar day", () => {
   const twoDaysAgo = new Date(now - 2 * 24 * 60 * 60 * 1000);
   const oneDayAgo = new Date(now - 1 * 24 * 60 * 60 * 1000);
-  
+
   const commits: RepoCommit[] = [
     makeCommit({ sha: "1", date: twoDaysAgo.toISOString() }),
     makeCommit({ sha: "2", date: oneDayAgo.toISOString() }),
@@ -105,9 +142,9 @@ test("commitsFromMostRecentDay returns commits from the most recent calendar day
   ];
 
   const result = commitsFromMostRecentDay(commits);
-  
+
   assert.ok(result);
-  assert.equal(result.commits.length, 2); // Both commits from oneDayAgo
+  assert.equal(result.commits.length, 2);
   assert.ok(result.commits.every((c) => c.sha === "2" || c.sha === "3"));
 });
 
@@ -116,15 +153,121 @@ test("commitsFromMostRecentDay returns null for empty commits", () => {
   assert.equal(result, null);
 });
 
-test("author filter prevents writing teammates work as I", () => {
+test("author filter prevents writing teammates work as I - exact match", () => {
   const commits: RepoCommit[] = [
     makeCommit({ sha: "mine", author: "Me <me@example.com>", message: "My feature" }),
     makeCommit({ sha: "theirs", author: "Teammate <team@example.com>", message: "Their feature" }),
   ];
 
-  const myCommits = filterCommitsByAuthor(commits, "me@example.com");
-  
+  const myCommits = filterCommitsByAuthor(commits, "me@example.com", true);
+
   assert.equal(myCommits.length, 1);
   assert.equal(myCommits[0].sha, "mine");
   assert.ok(!myCommits.some((c) => c.author.includes("Teammate")));
+});
+
+test("notesFromLast24Hours filters notes by createdAt", () => {
+  const notes = [
+    { content: "Recent note", createdAt: now - 2 * 60 * 60 * 1000 },
+    { content: "Old note", createdAt: now - 48 * 60 * 60 * 1000 },
+  ];
+
+  const recent = notesFromLast24Hours(notes, now);
+
+  assert.equal(recent.length, 1);
+  assert.equal(recent[0].content, "Recent note");
+});
+
+test("notesFromLast24Hours returns empty for undefined input", () => {
+  const recent = notesFromLast24Hours(undefined, now);
+  assert.deepEqual(recent, []);
+});
+
+test("notesFromLast24Hours excludes notes exactly at 24h boundary", () => {
+  const notes = [
+    { content: "Just inside", createdAt: now - 24 * 60 * 60 * 1000 + 1000 },
+    { content: "Just outside", createdAt: now - 24 * 60 * 60 * 1000 - 1000 },
+  ];
+
+  const recent = notesFromLast24Hours(notes, now);
+
+  assert.equal(recent.length, 1);
+  assert.equal(recent[0].content, "Just inside");
+});
+
+test("notesHaveTodayContent detects today/plan keywords", () => {
+  assert.ok(notesHaveTodayContent([{ content: "Will work on auth today", createdAt: now }]));
+  assert.ok(notesHaveTodayContent([{ content: "Planning to fix bugs", createdAt: now }]));
+  assert.ok(notesHaveTodayContent([{ content: "TODO: review PR", createdAt: now }]));
+  assert.ok(notesHaveTodayContent([{ content: "Need to deploy", createdAt: now }]));
+  assert.ok(!notesHaveTodayContent([{ content: "Fixed the bug yesterday", createdAt: now }]));
+  assert.ok(!notesHaveTodayContent([]));
+  assert.ok(!notesHaveTodayContent(undefined));
+});
+
+test("notesHaveBlockerContent detects blocker/issue keywords", () => {
+  assert.ok(notesHaveBlockerContent([{ content: "Blocked on API access", createdAt: now }]));
+  assert.ok(notesHaveBlockerContent([{ content: "Issue with the deployment", createdAt: now }]));
+  assert.ok(notesHaveBlockerContent([{ content: "Question about the design", createdAt: now }]));
+  assert.ok(notesHaveBlockerContent([{ content: "Stuck on a bug", createdAt: now }]));
+  assert.ok(!notesHaveBlockerContent([{ content: "Everything is going well", createdAt: now }]));
+  assert.ok(!notesHaveBlockerContent([]));
+  assert.ok(!notesHaveBlockerContent(undefined));
+});
+
+test("enforceNoInvention replaces line 2 with placeholder when no today content", () => {
+  const model = "I worked on the API.\nI will finish the feature.\nNo blockers.";
+  const result = enforceNoInvention(model, false, true);
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  assert.equal(lines[1], "Today: …");
+});
+
+test("enforceNoInvention replaces line 3 with placeholder when no blocker content", () => {
+  const model = "I worked on the API.\nI will finish the feature.\nSome random blocker text.";
+  const result = enforceNoInvention(model, true, false);
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  assert.equal(lines[2], "Blockers: none noted.");
+});
+
+test("enforceNoInvention keeps existing placeholders", () => {
+  const model = "I worked on the API.\nToday: …\nBlockers: none noted.";
+  const result = enforceNoInvention(model, false, false);
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  assert.equal(lines[1], "Today: …");
+  assert.equal(lines[2], "Blockers: none noted.");
+});
+
+test("enforceNoInvention pads short output to 3 lines", () => {
+  const model = "I worked on the API.";
+  const result = enforceNoInvention(model, false, false);
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  assert.equal(lines[1], "Today: …");
+  assert.equal(lines[2], "Blockers: none noted.");
+});
+
+test("enforceNoInvention keeps content when notes support it", () => {
+  const model = "I worked on the API.\nToday I'll review the PR.\nBlocked on deployment access.";
+  const result = enforceNoInvention(model, true, true);
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0], "I worked on the API.");
+  assert.equal(lines[1], "Today I'll review the PR.");
+  assert.equal(lines[2], "Blocked on deployment access.");
+});
+
+test("enforceNoInvention truncates to exactly 3 lines", () => {
+  const model = "Line 1.\nLine 2.\nLine 3.\nLine 4.";
+  const result = enforceNoInvention(model, true, true);
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
 });
