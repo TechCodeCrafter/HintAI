@@ -50,6 +50,10 @@ export function HelpedFeedback({
   const [sent, setSent] = useState<"helped" | "didnt-help" | null>(null);
 
   async function submitHelped() {
+    // Mark as sent immediately to prevent double-click sending telemetry twice
+    setSent("helped");
+    setShowReasons(false);
+    
     recordBetaFeedback({
       traceId: answerId,
       answerId,
@@ -69,18 +73,24 @@ export function HelpedFeedback({
         result: "useful",
       });
     }
-    const repo = getFeedbackRepository();
-    await repo.put(newFeedbackRecord({
-      spaceId,
-      answerId,
-      answerKind,
-      result: "helped",
-    }));
-    setSent("helped");
-    setShowReasons(false);
+    try {
+      const repo = getFeedbackRepository();
+      await repo.put(newFeedbackRecord({
+        spaceId,
+        answerId,
+        answerKind,
+        result: "helped",
+      }));
+    } catch {
+      // Storage failure doesn't block UI - telemetry already sent
+    }
   }
 
   async function submitDidntHelp(category: NegativeFeedbackCategory) {
+    // Mark as sent immediately to prevent double-click sending telemetry twice
+    setSent("didnt-help");
+    setShowReasons(false);
+    
     recordBetaFeedback({
       traceId: answerId,
       answerId,
@@ -102,16 +112,18 @@ export function HelpedFeedback({
         failureCategory: category,
       });
     }
-    const repo = getFeedbackRepository();
-    await repo.put(newFeedbackRecord({
-      spaceId,
-      answerId,
-      answerKind,
-      result: "didnt-help",
-      reason: category,
-    }));
-    setSent("didnt-help");
-    setShowReasons(false);
+    try {
+      const repo = getFeedbackRepository();
+      await repo.put(newFeedbackRecord({
+        spaceId,
+        answerId,
+        answerKind,
+        result: "didnt-help",
+        reason: category,
+      }));
+    } catch {
+      // Storage failure doesn't block UI - telemetry already sent
+    }
   }
 
   if (sent) {
