@@ -27,14 +27,16 @@ import {
 } from "./silence.ts";
 import { asksAboutWholeProject, codeOnlyOf } from "./code-only.ts";
 import { withConsidered } from "./considered.ts";
+import { shouldTryTier2, generateReasonedAnswer } from "./general-reasoning.ts";
 
 /**
  * Which stage produced the Card. `explain` is a model's explanation of a
  * function read from the loaded files; `grounded` and `synthesis` are model
  * lines checked word by word against the chunks they cite; `localCard` is the
- * offline composer.
+ * offline composer; `reasoned` is Tier 2 general reasoning for questions
+ * where retrieval found no strong evidence.
  */
-export type AnswerTier = "explain" | "grounded" | "synthesis" | "localCard" | "silent";
+export type AnswerTier = "explain" | "grounded" | "synthesis" | "localCard" | "reasoned" | "silent";
 
 /**
  * What the explanation stage did with a question that asks what a piece of
@@ -125,6 +127,12 @@ export type RouteSearchOpts = GenerateOpts & {
    * that is a model's explanation.
    */
   intent?: QuestionIntent;
+  /**
+   * True for a live meeting. When live, the route is pure cite-or-silence:
+   * Tier 2 (general reasoning) is never attempted. This prevents the room
+   * from hearing uncited general knowledge during a meeting.
+   */
+  live?: boolean;
 };
 
 function noteError(first: string | undefined, result: AnswerResult): string | undefined {
@@ -598,6 +606,37 @@ async function routeStages(
 
   const local = localFallback();
   if (local) return local;
+
+  if (!opts?.live && !opts?.localOnly && shouldTryTier2(query, hits, Boolean(opts?.live))) {
+    const tier2Start = performance.now();
+    const reasoned = await generateReasonedAnswer(query, t0, {
+      modelId: opts?.modelId,
+      maxTokens: opts?.maxTokens ?? 300,
+      ask: opts?.ask,
+    });
+
+    if (reasoned.ok) {
+      const tier2Ms = Math.round(performance.now() - tier2Start);
+      llmMs += reasoned.timing.llmMs;
+      return {
+        consumeQuota: true,
+        tier: "reasoned",
+        latency: latencyOf(t0, retrieveMs, reasoned.timing, {
+          ...routeStages(),
+          tier2Ms,
+        }),
+        card: {
+          say: reasoned.answer.say,
+          citations: [],
+          query,
+          latencyMs: reasoned.answer.latencyMs,
+          source: reasoned.answer.modelName ?? "reasoning",
+          answerMode: "reasoned",
+          usedEvidence: false,
+        },
+      };
+    }
+  }
 
   return silence();
 }
