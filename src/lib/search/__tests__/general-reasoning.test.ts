@@ -143,3 +143,146 @@ test("specific value lookups stay silent", () => {
   assert.equal(shouldTryTier2("What's the max retry count setting?", noHits), false);
   assert.equal(shouldTryTier2("Default timeout value", noHits), false);
 });
+
+// Critical regression tests: general patterns containing fact content must stay silent
+
+test("general patterns with percentages must stay silent", () => {
+  const noHits: Hit[] = [];
+  // "Should we" is a general pattern, but the question contains a percentage
+  assert.equal(
+    shouldTryTier2("Should we tell Acme our uptime was 99.9%?", noHits),
+    false,
+    "general pattern with percentage must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best way to explain our 15% growth?", noHits),
+    false,
+    "general pattern with percentage must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("How would you present a 50% increase in latency?", noHits),
+    false,
+    "general pattern with percentage must stay silent",
+  );
+});
+
+test("general patterns with business metrics/data must stay silent", () => {
+  const noHits: Hit[] = [];
+  // "How would you" is a general pattern, but the question references business data
+  assert.equal(
+    shouldTryTier2("How would you explain our churn last quarter?", noHits),
+    false,
+    "general pattern with business metric + quarter must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("Should we report our revenue figures in the meeting?", noHits),
+    false,
+    "general pattern with business data must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best way to present our conversion numbers?", noHits),
+    false,
+    "general pattern with business metrics must stay silent",
+  );
+});
+
+test("general patterns with named entities (company names) must stay silent", () => {
+  const noHits: Hit[] = [];
+  // General patterns with capitalized company/product names
+  assert.equal(
+    shouldTryTier2("Should we tell Acme about the delay?", noHits),
+    false,
+    "general pattern with company name must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("How would you approach the Microsoft integration?", noHits),
+    false,
+    "general pattern with company name must stay silent",
+  );
+});
+
+test("general patterns with currency must stay silent", () => {
+  const noHits: Hit[] = [];
+  assert.equal(
+    shouldTryTier2("Should we charge $50 for the feature?", noHits),
+    false,
+    "general pattern with currency must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best price point, 100 dollars or 150?", noHits),
+    false,
+    "general pattern with currency must stay silent",
+  );
+});
+
+test("general patterns with specific numbers and units must stay silent", () => {
+  const noHits: Hit[] = [];
+  assert.equal(
+    shouldTryTier2("Should we set the limit to 1000 requests?", noHits),
+    false,
+    "general pattern with specific limit must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best timeout, 30 seconds or 60?", noHits),
+    false,
+    "general pattern with specific numbers must stay silent",
+  );
+});
+
+test("general patterns with quarters/fiscal periods must stay silent", () => {
+  const noHits: Hit[] = [];
+  assert.equal(
+    shouldTryTier2("How should we present Q2 results?", noHits),
+    false,
+    "general pattern with quarter must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best approach for next quarter planning?", noHits),
+    false,
+    "general pattern with quarter must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("Should we delay until last quarter of the year?", noHits),
+    false,
+    "general pattern with quarter reference must stay silent",
+  );
+});
+
+test("general patterns with dates/years must stay silent", () => {
+  const noHits: Hit[] = [];
+  assert.equal(
+    shouldTryTier2("Should we target January 2025 for launch?", noHits),
+    false,
+    "general pattern with date must stay silent",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best approach for the 2024 roadmap?", noHits),
+    false,
+    "general pattern with year must stay silent",
+  );
+});
+
+test("pure general reasoning without fact content gets Tier 2", () => {
+  const noHits: Hit[] = [];
+  // These are truly general questions without embedded facts
+  assert.equal(
+    shouldTryTier2("Should we use microservices or a monolith?", noHits),
+    true,
+    "pure general question gets Tier 2",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best way to handle rate limiting?", noHits),
+    true,
+    "pure general question gets Tier 2",
+  );
+  assert.equal(
+    shouldTryTier2("How would you approach database migrations?", noHits),
+    true,
+    "pure general question gets Tier 2",
+  );
+  assert.equal(
+    shouldTryTier2("What do you think about event-driven architecture?", noHits),
+    true,
+    "pure general question gets Tier 2",
+  );
+});

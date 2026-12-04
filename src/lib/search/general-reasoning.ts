@@ -3,13 +3,15 @@
  * AND the question is clearly asking for general opinion/approach, not facts.
  *
  * CRITICAL: This path only triggers when the question is clearly a general
- * reasoning/opinion question. Fact-seeking questions MUST stay silent to
- * preserve cite-or-silence. When in doubt, silence wins.
+ * reasoning/opinion question AND contains no fact-seeking content. Fact-seeking
+ * questions MUST stay silent to preserve cite-or-silence. When in doubt, silence wins.
  *
  * Tier 2 triggers when ALL of these are true:
  * 1. Caller opts in via `allowReasoning` (like `intent` for explain-code)
  * 2. Retrieval is weak (no hits above a low floor)
- * 3. Question is clearly general reasoning (not fact-seeking)
+ * 3. Question is clearly general reasoning (matches general patterns)
+ * 4. Question contains NO fact-seeking content (numbers, dates, percentages,
+ *    possessives referring to business data, named entities, etc.)
  *
  * The answer:
  * - Has no citations
@@ -20,17 +22,27 @@
  *   Prose only, no bullets, no 'Great question', no AI-sounding language.
  *
  * Quota: Tier 2 answers DO consume model quota because they make an LLM call.
+ * This is the same behavior as other LLM tiers (grounded, synthesis, explain).
+ * The route's consumeQuota: true reflects this.
  */
 
 import { getDefaultModel, getModelById } from "../ai/models.ts";
 import type { Hit } from "../repo/types.ts";
 import type { AnswerMode } from "./answer-mode.ts";
 import type { GenerateOpts, AnswerTiming } from "./generate-answer.ts";
-import { contentWords } from "./spoken.ts";
 
-const TIER2_USER_PROMPT = (query: string) => `Question: "${query}"
+/**
+ * Build the user prompt with proper escaping/delimiting.
+ * The question is wrapped in XML-style tags to prevent injection.
+ */
+function buildTier2Prompt(query: string): string {
+  const escaped = query
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return `<question>${escaped}</question>
 
 Provide a thoughtful answer as a senior engineer would to a colleague.`;
+}
 
 export type ReasoningResult =
   | { ok: true; answer: { say: string; answerMode: AnswerMode; latencyMs: number; modelName?: string }; timing: AnswerTiming }
@@ -106,11 +118,86 @@ function isFactSeeking(query: string): boolean {
 }
 
 /**
+ * Common words that may appear capitalized but are not named entities.
+ * This includes programming terms, general nouns, and sentence starters.
+ */
+const NOT_NAMED_ENTITIES = new Set([
+  "should", "what", "how", "when", "where", "why", "which", "who",
+  "the", "this", "that", "these", "those",
+  "rest", "graphql", "sql", "nosql", "api", "apis", "json", "xml", "html", "css",
+  "typescript", "javascript", "python", "java", "ruby", "rust", "golang",
+  "react", "vue", "angular", "node", "express", "django", "flask",
+  "microservices", "monolith", "serverless", "kubernetes", "docker",
+  "database", "cache", "queue", "redis", "postgres", "mysql", "mongodb",
+  "aws", "azure", "gcp", "cloud",
+  "compare", "pros", "cons", "tradeoffs", "best", "better", "approach",
+  "design", "architecture", "system", "notification", "scaling",
+  "event", "sourcing", "logging", "testing", "caching", "migrations",
+  "rate", "limiting", "error", "handling", "state", "management",
+]);
+
+/**
+ * Detects named entities (company/product names) in the query.
+ * Returns true if there's a capitalized word that looks like a proper noun.
+ */
+function containsNamedEntity(query: string): boolean {
+  // Split into words and skip the first word (sentence start is always capitalized)
+  const words = query.split(/\s+/);
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i].replace(/[?.!,;:'"()]+/g, "");
+    // Skip if too short or doesn't start with capital
+    if (word.length < 2 || !/^[A-Z]/.test(word)) continue;
+    // Skip if it's a known non-entity
+    if (NOT_NAMED_ENTITIES.has(word.toLowerCase())) continue;
+    // Skip common programming terms that might be capitalized
+    if (/^(I|A|An|The|It|Is|Are|Was|Were|Do|Does|Did|Can|Could|Would|Will|Has|Have|Had)$/.test(word)) continue;
+    // This looks like a named entity (company name, product name, etc.)
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Detects fact-laden content that must block Tier 2 even inside general patterns.
+ * Example: "Should we tell Acme our uptime was 99.9%?" has a general pattern
+ * ("should we") but contains facts (company name, percentage) that must not be made up.
+ */
+function containsFactContent(query: string): boolean {
+  const factContentPatterns = [
+    // Percentages anywhere in the question
+    /\d+(\.\d+)?%/,
+    // Currency values
+    /\$\d+|\d+\s*(dollars?|usd|eur|gbp|cents?)/i,
+    // Specific numbers with units or business context
+    /\b\d+(\.\d+)?\s*(users?|customers?|requests?|calls?|transactions?|orders?|ms|seconds?|minutes?|hours?|days?|weeks?|months?|years?|gb|mb|kb|tb)\b/i,
+    // Quarters and fiscal periods
+    /\b(q[1-4]|first|second|third|fourth)\s*(quarter|q)\b/i,
+    /\b(last|this|next)\s*(quarter|month|year|week)\b/i,
+    // Possessive + business noun patterns (more specific than isFactSeeking)
+    /\b(our|my|your|their|the)\s+(uptime|downtime|revenue|churn|retention|conversion|growth|metrics?|numbers?|stats?|figures?|data)\b/i,
+    /\b(our|we|us|my team)\b.*\b(was|were|is|are|had|have)\s+\d/i,
+    // Date patterns
+    /\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+\d/i,
+    /\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/,
+    /\b(20\d{2}|19\d{2})\b/,
+  ];
+  
+  // Check regex patterns
+  if (factContentPatterns.some((pattern) => pattern.test(query))) return true;
+  
+  // Check for named entities separately (more complex logic)
+  if (containsNamedEntity(query)) return true;
+  
+  return false;
+}
+
+/**
  * Whether Tier 2 reasoning should be attempted for this query.
- * 
+ *
  * INVERTED LOGIC: Default is silence. Tier 2 only fires when the question
- * is CLEARLY asking for general reasoning/opinion, NOT for facts.
- * 
+ * is CLEARLY asking for general reasoning/opinion, NOT for facts, AND
+ * contains no fact-laden content.
+ *
  * When in doubt, silence wins to preserve cite-or-silence.
  */
 export function shouldTryTier2(query: string, hits: Hit[]): boolean {
@@ -118,11 +205,15 @@ export function shouldTryTier2(query: string, hits: Hit[]): boolean {
   const topScore = hits[0]?.score ?? 0;
   if (topScore >= TIER2_RETRIEVAL_FLOOR) return false;
 
-  // Fact-seeking questions MUST stay silent - never make up facts
+  // Fact-seeking question shapes MUST stay silent - never make up facts
   if (isFactSeeking(query)) return false;
 
   // Only clearly general reasoning questions may get Tier 2
   if (!isClearlyGeneralReasoning(query)) return false;
+
+  // Even general questions with fact content must stay silent
+  // e.g., "Should we tell Acme our uptime was 99.9%?" has facts embedded
+  if (containsFactContent(query)) return false;
 
   return true;
 }
@@ -149,9 +240,7 @@ export async function generateReasonedAnswer(
 
   const llmStart = performance.now();
   try {
-    // Use "reasoning" policy which has its own system prompt in synthesis-client.ts
-    // that is NOT wrapped in the grounded/evidence prompt.
-    const prompt = TIER2_USER_PROMPT(query);
+    const prompt = buildTier2Prompt(query);
     const response = opts?.ask
       ? await opts.ask({
           query,

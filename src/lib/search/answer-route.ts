@@ -282,8 +282,55 @@ function failedCard(
 }
 
 /**
+ * Attempt Tier 2 general reasoning answer.
+ * This is a deduplicated helper called once during the routing flow.
+ *
+ * Returns the routed answer if Tier 2 succeeds, or null to continue normal flow.
+ */
+async function tryTier2Answer(
+  query: string,
+  hits: Hit[],
+  t0: number,
+  retrieveMs: number,
+  routeStages: () => Partial<AnswerStageTimings>,
+  opts?: RouteSearchOpts,
+): Promise<RoutedSearchAnswer | null> {
+  if (!opts?.allowReasoning || opts?.localOnly) return null;
+  if (!shouldTryTier2(query, hits)) return null;
+
+  const tier2Start = performance.now();
+  const reasoned = await generateReasonedAnswer(query, t0, {
+    modelId: opts?.modelId,
+    maxTokens: opts?.maxTokens ?? 300,
+    ask: opts?.ask,
+  });
+
+  if (!reasoned.ok) return null;
+
+  const tier2Ms = Math.round(performance.now() - tier2Start);
+  return {
+    consumeQuota: true,
+    tier: "reasoned",
+    latency: latencyOf(t0, retrieveMs, reasoned.timing, {
+      ...routeStages(),
+      tier2Ms,
+    }),
+    card: {
+      say: reasoned.answer.say,
+      citations: [],
+      query,
+      latencyMs: reasoned.answer.latencyMs,
+      source: reasoned.answer.modelName ?? "reasoning",
+      answerMode: "reasoned",
+      usedEvidence: false,
+    },
+  };
+}
+
+/**
  * Production routing (Milestone 2 Step 5C):
  * 1. Fail-fast on empty/weak retrieval — no LLM
+ *    - Except: Tier 2 reasoning may answer "no-hits" or "weak" (never "off-topic")
  * 2. High-confidence verified localCard — skip LLM when evidence contract is already satisfied
  * 3. Grounded LLM (generateAnswer)
  * 4. Cited synthesis LLM (synthesizeAnswer)
@@ -435,41 +482,17 @@ async function routeStages(
   };
 
   const failFast = failFastCause(query, hits);
-  
-  // Tier 2 early check: if retrieval failed but this is a general question
-  // and reasoning is allowed, try Tier 2 instead of failing silently.
+
+  // Tier 2 early check: only for "no-hits" or "weak" fail-fast reasons.
+  // NEVER for "off-topic" - questions like "should we bake sourdough?" must stay silent.
   // This runs before the main fail-fast because Tier 2 is specifically for
-  // questions where retrieval found nothing useful.
-  if (failFast && opts?.allowReasoning && !opts?.localOnly && shouldTryTier2(query, hits)) {
-    const tier2Start = performance.now();
-    const reasoned = await generateReasonedAnswer(query, t0, {
-      modelId: opts?.modelId,
-      maxTokens: opts?.maxTokens ?? 300,
-      ask: opts?.ask,
-    });
-    if (reasoned.ok) {
-      const tier2Ms = Math.round(performance.now() - tier2Start);
-      return {
-        consumeQuota: true,
-        tier: "reasoned",
-        latency: latencyOf(t0, retrieveMs, reasoned.timing, {
-          ...routeStages(),
-          tier2Ms,
-        }),
-        card: {
-          say: reasoned.answer.say,
-          citations: [],
-          query,
-          latencyMs: reasoned.answer.latencyMs,
-          source: reasoned.answer.modelName ?? "reasoning",
-          answerMode: "reasoned",
-          usedEvidence: false,
-        },
-      };
-    }
-    // Tier 2 failed, continue to normal fail-fast
+  // questions where retrieval found nothing useful but the question is a
+  // clearly general reasoning question (not about the loaded files).
+  if (failFast && (failFast === "no-hits" || failFast === "weak")) {
+    const tier2Result = await tryTier2Answer(query, hits, t0, retrieveMs, routeStages, opts);
+    if (tier2Result) return tier2Result;
   }
-  
+
   if (failFast) return silence(failFast);
 
   // The offline composer's answer, when it has one. Used as the last resort
@@ -647,44 +670,13 @@ async function routeStages(
     }
   }
 
+  // After grounded and synthesis both failed over real hits, the model read
+  // the hits and declined. This is NOT a case for Tier 2: a model decline
+  // over real hits must stay silence to preserve cite-or-silence.
+  // Tier 2 is ONLY attempted early when fail-fast says there are no/weak hits.
+
   const local = localFallback();
   if (local) return local;
-
-  // Tier 2 general reasoning: opt-in via allowReasoning (like intent for explain-code).
-  // Only attempted when:
-  // 1. Caller opts in (allowReasoning: true)
-  // 2. Not localOnly (we're allowed to call a model)
-  // 3. Query/hits pass shouldTryTier2 checks (not about files, weak retrieval)
-  if (opts?.allowReasoning && !opts?.localOnly && shouldTryTier2(query, hits)) {
-    const tier2Start = performance.now();
-    const reasoned = await generateReasonedAnswer(query, t0, {
-      modelId: opts?.modelId,
-      maxTokens: opts?.maxTokens ?? 300,
-      ask: opts?.ask,
-    });
-
-    if (reasoned.ok) {
-      const tier2Ms = Math.round(performance.now() - tier2Start);
-      llmMs += reasoned.timing.llmMs;
-      return {
-        consumeQuota: true,
-        tier: "reasoned",
-        latency: latencyOf(t0, retrieveMs, reasoned.timing, {
-          ...routeStages(),
-          tier2Ms,
-        }),
-        card: {
-          say: reasoned.answer.say,
-          citations: [],
-          query,
-          latencyMs: reasoned.answer.latencyMs,
-          source: reasoned.answer.modelName ?? "reasoning",
-          answerMode: "reasoned",
-          usedEvidence: false,
-        },
-      };
-    }
-  }
 
   return silence();
 }

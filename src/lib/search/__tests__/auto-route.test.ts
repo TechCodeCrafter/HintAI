@@ -477,3 +477,73 @@ test("ambiguous questions stay silent (cite-or-silence wins)", async () => {
   assert.equal(reasoningCalled, false, "ambiguous questions should stay silent");
   assert.equal(routed.tier, "silent");
 });
+
+test("off-topic questions never get Tier 2 even with allowReasoning", async () => {
+  // This tests the fail-fast 'off-topic' guard - 'should we bake sourdough?' is
+  // general reasoning pattern but off-topic for any codebase
+  let reasoningCalled = false;
+  // Create proper Hit objects with all required fields
+  const weakHits = [{
+    path: "a.ts",
+    text: "unrelated content",
+    score: 1,
+    id: "test-1",
+    startLine: 1,
+    endLine: 1,
+    startOffset: 0,
+    kind: "code" as const,
+  }];
+  const routed = await routeSearchAnswer("Should we bake sourdough?", weakHits, 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Sourdough requires a starter and patience." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "off-topic questions should never get Tier 2");
+  assert.equal(routed.tier, "silent");
+  // Off-topic returns SILENCE.offTopic which has kind "no-match" (see silence.ts)
+  // The key assertion is that Tier 2 didn't fire for an off-topic question
+  assert.equal(routed.card.silence, "no-match");
+  assert.match(routed.card.reason ?? "", /unrelated/i, "should mention question is unrelated");
+});
+
+test("general patterns with fact content stay silent even with allowReasoning", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("Should we tell Acme our uptime was 99.9%?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "It depends on your relationship with Acme." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "fact-laden general questions should stay silent");
+  assert.equal(routed.tier, "silent");
+});
+
+test("Tier 2 is NOT attempted after grounded synthesis declines over real hits", async () => {
+  // This tests that model decline over real hits stays silent, never tries Tier 2
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("Do we store card numbers in the export?", cardHits, 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Card numbers should not be stored." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "Tier 2 should NOT run after model declines over real hits");
+  // Should be silent or localCard, never reasoned
+  assert.notEqual(routed.tier, "reasoned");
+});
