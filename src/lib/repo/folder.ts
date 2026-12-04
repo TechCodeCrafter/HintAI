@@ -110,6 +110,11 @@ export type FolderScan = {
    * never loaded as sources. It is only asked which files recent commits changed.
    */
   git?: GitFiles;
+  /**
+   * The directory handle when scanned via File System Access API. Preserved
+   * for the file watcher to poll for changes without re-prompting.
+   */
+  directoryHandle?: DirectoryLike;
 };
 
 export type FolderPreview = {
@@ -144,6 +149,11 @@ export type FolderLoad = {
   recentChanges?: FileChange[];
   /** The load was stopped part-way (`isCancelled`). `pack` is incomplete. */
   cancelled?: boolean;
+  /**
+   * The directory handle for watching file changes. Available when loaded
+   * via File System Access API picker, not when via file input.
+   */
+  directoryHandle?: DirectoryLike;
 };
 
 export type FsEntry =
@@ -243,18 +253,18 @@ function relativePath(file: File): string {
   return webkit && webkit.length > 0 ? webkit : file.name;
 }
 
-function extOf(path: string): string {
-  const base = path.split("/").pop() ?? path;
-  const dot = base.lastIndexOf(".");
-  return dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
-}
-
-function langOf(path: string): string {
+export function langOf(path: string): string {
   const ext = extOf(path);
   if (ext === "tsx" || ext === "ts" || ext === "jsx" || ext === "js" || ext === "mjs" || ext === "cjs") return "ts";
   if (ext === "md" || ext === "mdx") return "md";
   if (isOfficeExt(ext)) return ext;
   return ext || "txt";
+}
+
+export function extOf(path: string): string {
+  const base = path.split("/").pop() ?? path;
+  const dot = base.lastIndexOf(".");
+  return dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
 }
 
 export function isTestPath(path: string): boolean {
@@ -424,6 +434,86 @@ export function sizeSkipReason(path: string, size: number, project = true): stri
   if (size > (isOfficeExt(ext) ? OFFICE_MAX_FILE_BYTES : MAX_FILE_BYTES)) return SKIP_LABEL.size;
   if (project && ext === "json" && size > 12_000 && !/(^|\/)(package\.json|tsconfig.*\.json)$/i.test(path)) return SKIP_LABEL.json;
   return null;
+}
+
+/**
+ * Result of parsing a file's content.
+ */
+export type ParsedFileResult =
+  | { ok: true; content: string; language: string }
+  | { ok: false; reason: string };
+
+export type ParseFileOptions = {
+  /** Whether to apply project-specific rules (default true) */
+  project?: boolean;
+  /** Skip path and size checks (useful when caller has already validated) */
+  skipChecks?: boolean;
+};
+
+/**
+ * Parse a file's content using the same logic as packFromScan.
+ * Handles office files (docx, xlsx, pptx, ppt), CSV, and plain text.
+ *
+ * @param path - File path for extension detection and language mapping
+ * @param file - File object to read
+ * @param options - Parse options
+ * @returns Parsed content or skip reason
+ */
+export async function parseFileContent(
+  path: string,
+  file: File,
+  options?: ParseFileOptions | boolean,
+): Promise<ParsedFileResult> {
+  // Support legacy boolean argument for `project`
+  const opts: ParseFileOptions = typeof options === "boolean" ? { project: options } : (options ?? {});
+  const project = opts.project ?? true;
+  const skipChecks = opts.skipChecks ?? false;
+
+  if (!skipChecks) {
+    // Check path-based skip rules
+    const pathReason = pathSkipReason(path, project);
+    if (pathReason) {
+      return { ok: false, reason: pathReason };
+    }
+
+    // Check size limits
+    const sizeReason = sizeSkipReason(path, file.size, project);
+    if (sizeReason) {
+      return { ok: false, reason: sizeReason };
+    }
+  }
+
+  const ext = extOf(path);
+  let content = "";
+
+  try {
+    const buffer = await file.arrayBuffer();
+
+    // Office files (docx, xlsx, pptx, ppt) but not csv
+    if (isOfficeExt(ext) && ext !== "csv") {
+      content = await parseOfficeBuffer(ext, buffer);
+    } else {
+      // Plain text, csv, ipynb, etc.
+      content = decodeFileText(buffer);
+      if (!looksText(content)) {
+        return { ok: false, reason: SKIP_LABEL.binaries };
+      }
+      // CSV gets special parsing after text decode
+      if (ext === "csv") {
+        content = parseCsvText(content);
+      }
+    }
+  } catch (error) {
+    console.warn(`Could not read ${path}:`, error);
+    return { ok: false, reason: SKIP_LABEL.failed };
+  }
+
+  // Empty files after parsing
+  if (!content.trim()) {
+    return { ok: false, reason: SKIP_LABEL.empty };
+  }
+
+  return { ok: true, content, language: langOf(path) };
 }
 
 /** The outermost folder of `path` that the folder rules leave out, or null when none does. */
@@ -609,7 +699,7 @@ export async function scanDirectoryHandle(handle: DirectoryLike): Promise<Folder
 
   await walk(handle, "");
   const git = history.dir ? gitFilesFromDirectory(history.dir) : undefined;
-  return { selected, folderName, candidates, pdfs, skipLabels: [...skipLabels], failed, skippedFiles, ...(git ? { git } : {}) };
+  return { selected, folderName, candidates, pdfs, skipLabels: [...skipLabels], failed, skippedFiles, ...(git ? { git } : {}), directoryHandle: handle };
 }
 
 /** `.git` as a directory handle. Each folder is listed once, on first use. */
@@ -720,35 +810,18 @@ export async function packFromScan(scan: FolderScan, options?: FolderLoadOptions
       skippedFiles.push({ path: item.path, reason });
       continue;
     }
-    const ext = extOf(item.path);
-    let content = "";
-    try {
-      const buffer = await item.file.arrayBuffer();
-      if (isOfficeExt(ext) && ext !== "csv") {
-        content = await parseOfficeBuffer(ext, buffer);
-      } else {
-        content = decodeFileText(buffer);
-        if (!looksText(content)) {
-          skipLabels.add(SKIP_LABEL.binaries);
-          skippedFiles.push({ path: item.path, reason: SKIP_LABEL.binaries });
-          continue;
-        }
-        if (ext === "csv") content = parseCsvText(content);
+    // Use the shared per-file loader (skipChecks: capReason already validated size/count)
+    const result = await parseFileContent(item.path, item.file, { skipChecks: true });
+    if (!result.ok) {
+      skipLabels.add(result.reason);
+      skippedFiles.push({ path: item.path, reason: result.reason });
+      if (result.reason === SKIP_LABEL.failed) {
+        failed.push(item.path.split("/").pop() ?? item.path);
       }
-    } catch (error) {
-      console.warn(`Could not read ${item.path}`, error);
-      failed.push(item.path.split("/").pop() ?? item.path);
-      skipLabels.add(SKIP_LABEL.failed);
-      skippedFiles.push({ path: item.path, reason: SKIP_LABEL.failed });
-      continue;
-    }
-    if (!content.trim()) {
-      skipLabels.add(SKIP_LABEL.empty);
-      skippedFiles.push({ path: item.path, reason: SKIP_LABEL.empty });
       continue;
     }
     total += item.file.size;
-    packFiles.push({ path: item.path, language: langOf(item.path), content });
+    packFiles.push({ path: item.path, language: result.language, content: result.content });
   }
   if (!cancelled) options?.onRead?.(candidates.length, candidates.length);
 
@@ -781,6 +854,7 @@ export async function packFromScan(scan: FolderScan, options?: FolderLoadOptions
     skippedFiles,
     recentChanges,
     ...(cancelled ? { cancelled: true } : {}),
+    ...(scan.directoryHandle ? { directoryHandle: scan.directoryHandle } : {}),
   };
 }
 
