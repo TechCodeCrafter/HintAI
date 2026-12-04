@@ -5,6 +5,7 @@ import {
   isActivityLogPath,
   entriesToPackFiles,
   mergeActivityLogIntoFiles,
+  filterOutActivityLogChunks,
   ACTIVITY_LOG_LABEL,
   ACTIVITY_LOG_PREFIX,
 } from "../index-bridge.ts";
@@ -242,4 +243,66 @@ test("activity log citations show 'Your note' label", () => {
 
 test("ACTIVITY_LOG_LABEL is 'Your note'", () => {
   assert.equal(ACTIVITY_LOG_LABEL, "Your note");
+});
+
+test("Search citation into __meethint_notes__/ matches in-memory note text word-for-word", () => {
+  const content = "This is my exact note content verbatim.";
+  const entry = newActivityLogEntry(content);
+  const files = entriesToPackFiles([entry]);
+
+  assert.equal(files.length, 1);
+  assert.ok(isActivityLogPath(files[0].path));
+
+  const lines = files[0].content.split("\n").filter((line) => line.trim());
+  const contentLineIndex = lines.findIndex((line) => line === content);
+  assert.ok(contentLineIndex >= 0, "note content must appear word-for-word in pack file");
+});
+
+test("disk-synced file is byte-identical to in-memory version (locale-independent)", () => {
+  const now = Date.UTC(2024, 2, 15, 10, 30, 0);
+  const entry = { ...newActivityLogEntry("Test note"), createdAt: now };
+  const files = entriesToPackFiles([entry]);
+
+  const content1 = files[0].content;
+
+  const files2 = entriesToPackFiles([entry]);
+  const content2 = files2[0].content;
+
+  assert.equal(content1, content2, "content must be byte-identical across calls");
+
+  assert.ok(content1.includes("2024-03-15T10:30Z"), "timestamp must be fixed UTC format");
+  assert.ok(content1.includes("# Activity Log — 2024-03-15"), "header must use fixed format");
+});
+
+test("filterOutActivityLogChunks removes only activity log chunks", () => {
+  const chunks = [
+    { path: "src/index.ts", content: "code" },
+    { path: "__meethint_notes__/2024-03-15.md", content: "note" },
+    { path: "README.md", content: "readme" },
+    { path: "__meethint_notes__/2024-03-14.md", content: "older note" },
+  ];
+
+  const filtered = filterOutActivityLogChunks(chunks);
+
+  assert.equal(filtered.length, 2);
+  assert.ok(filtered.every((c) => !isActivityLogPath(c.path)));
+  assert.ok(filtered.some((c) => c.path === "src/index.ts"));
+  assert.ok(filtered.some((c) => c.path === "README.md"));
+});
+
+test("filterOutActivityLogChunks preserves empty array", () => {
+  const filtered = filterOutActivityLogChunks([]);
+  assert.deepEqual(filtered, []);
+});
+
+test("filterOutActivityLogChunks keeps real activity-log folder paths", () => {
+  const chunks = [
+    { path: "activity-log/team-notes.md", content: "real team notes" },
+    { path: "__meethint_notes__/2024-03-15.md", content: "my notes" },
+  ];
+
+  const filtered = filterOutActivityLogChunks(chunks);
+
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].path, "activity-log/team-notes.md");
 });

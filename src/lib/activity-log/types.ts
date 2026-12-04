@@ -28,30 +28,20 @@ export function newActivityLogEntry(
 }
 
 /**
- * Formats a timestamp as local date/time with timezone offset.
- * Example: "2024-03-15 14:30 (UTC+5:30)" or "2024-03-15 14:30 (UTC-7)"
+ * Formats a timestamp as UTC date/time in a fixed, locale-independent format.
+ * Example: "2024-03-15T14:30Z"
+ * 
+ * Uses ISO 8601 format without seconds for consistency across machines.
+ * This ensures byte-identical files between in-memory and disk-synced versions.
  */
 export function formatTimestamp(timestamp: number): string {
   const date = new Date(timestamp);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  
-  // getTimezoneOffset returns minutes BEHIND UTC (negative for timezones ahead)
-  const offsetMinutes = date.getTimezoneOffset();
-  const absOffset = Math.abs(offsetMinutes);
-  const offsetHours = Math.trunc(absOffset / 60);
-  const offsetMins = absOffset % 60;
-  // Positive getTimezoneOffset means behind UTC (e.g., -7 for US Pacific)
-  // Negative getTimezoneOffset means ahead of UTC (e.g., +5:30 for India)
-  const offsetSign = offsetMinutes <= 0 ? "+" : "-";
-  const offset = offsetMins > 0 
-    ? `UTC${offsetSign}${offsetHours}:${String(offsetMins).padStart(2, "0")}`
-    : `UTC${offsetSign}${offsetHours}`;
-  
-  return `${year}-${month}-${day} ${hours}:${minutes} (${offset})`;
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const hours = String(date.getUTCHours()).padStart(2, "0");
+  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${year}-${month}-${day}T${hours}:${minutes}Z`;
 }
 
 export function formatEntryAsMarkdown(entry: ActivityLogEntry): string {

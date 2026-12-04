@@ -19,14 +19,25 @@ export const ACTIVITY_LOG_PREFIX = "__meethint_notes__";
 export const ACTIVITY_LOG_LABEL = "Your note";
 
 export function activityLogPath(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
   return `${ACTIVITY_LOG_PREFIX}/${year}-${month}-${day}.md`;
 }
 
 export function isActivityLogPath(path: string): boolean {
   return path.startsWith(`${ACTIVITY_LOG_PREFIX}/`) && path.endsWith(".md");
+}
+
+/**
+ * Formats a date as a fixed, locale-independent header string.
+ * Example: "2024-03-15"
+ */
+function formatDateHeader(date: Date): string {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function formatEntryContent(entry: ActivityLogEntry): string {
@@ -56,12 +67,7 @@ export function entriesToPackFiles(entries: ActivityLogEntry[]): RepoFile[] {
   for (const [path, dayEntries] of byDate) {
     const sorted = [...dayEntries].sort((a, b) => a.createdAt - b.createdAt);
     const date = new Date(sorted[0].createdAt);
-    const header = `# Activity Log — ${date.toLocaleDateString(undefined, {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    })}\n\n`;
+    const header = `# Activity Log — ${formatDateHeader(date)}\n\n`;
 
     const content = header + sorted.map(formatEntryContent).join("\n");
 
@@ -102,21 +108,24 @@ export function dayLogContent(entries: ActivityLogEntry[], date: Date): string {
     .filter((e) => {
       const entryDate = new Date(e.createdAt);
       return (
-        entryDate.getFullYear() === date.getFullYear() &&
-        entryDate.getMonth() === date.getMonth() &&
-        entryDate.getDate() === date.getDate()
+        entryDate.getUTCFullYear() === date.getUTCFullYear() &&
+        entryDate.getUTCMonth() === date.getUTCMonth() &&
+        entryDate.getUTCDate() === date.getUTCDate()
       );
     })
     .sort((a, b) => a.createdAt - b.createdAt);
 
   if (sorted.length === 0) return "";
 
-  const header = `# Activity Log — ${date.toLocaleDateString(undefined, {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  })}\n\n`;
+  const header = `# Activity Log — ${formatDateHeader(date)}\n\n`;
 
   return header + sorted.map(formatEntryContent).join("\n");
+}
+
+/**
+ * Filter out activity log chunks from an array of chunks.
+ * Used when "Use my notes in search" is OFF.
+ */
+export function filterOutActivityLogChunks<T extends { path: string }>(chunks: T[]): T[] {
+  return chunks.filter((chunk) => !isActivityLogPath(chunk.path));
 }

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import "@/lib/e2e-hooks";
-import { entriesToPackFiles, mergeActivityLogIntoFiles } from "@/lib/activity-log/index-bridge";
+import { entriesToPackFiles, mergeActivityLogIntoFiles, filterOutActivityLogChunks } from "@/lib/activity-log/index-bridge";
 import type { ActivityLogEntry } from "@/lib/activity-log/types";
 import { bindAccountId, LOCAL_DEV_ACCOUNT_ID } from "@/lib/auth/account-boundary";
 import { authEnabled } from "@/lib/auth/client";
@@ -289,6 +289,8 @@ type MeetHintState = {
   activeContextId: string | null;
   memberContextIds: string[];
   authorizedSourceIds: string[];
+  /** Include activity log notes in search retrieval. Default: true (ON). */
+  includeNotesInSearch: boolean;
   contextStatus: ContextRuntimeStatus;
   contextError: string | null;
   hydrationEpoch: number;
@@ -379,6 +381,7 @@ type MeetHintState = {
   mirrorCard: (card: Card | null) => void;
   setSearchDetailsOn: (value: boolean) => void;
   setAutoAnswer: (value: boolean) => void;
+  setIncludeNotesInSearch: (value: boolean) => void;
   setSubscription: (tier: SubscriptionTier) => void;
   setSelectedModelId: (id: string) => void;
   requestUpgrade: (feature: string) => void;
@@ -775,6 +778,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   activeContextId: null,
   memberContextIds: [],
   authorizedSourceIds: [],
+  includeNotesInSearch: true,
   contextStatus: "booting",
   contextError: null,
   hydrationEpoch: 0,
@@ -861,6 +865,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     set(value ? { searchDetailsOn: true } : { searchDetailsOn: false, searchDetails: null });
   },
   setAutoAnswer: (value) => set({ autoAnswer: value }),
+  setIncludeNotesInSearch: (value) => set({ includeNotesInSearch: value }),
   setSubscription: (tier) => {
     writeSubscription(tier);
     set({
@@ -1905,6 +1910,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       activeContextId: null,
       memberContextIds: [],
       authorizedSourceIds: [],
+      includeNotesInSearch: true,
       contextStatus: "ready",
       contextError: null,
       hydrationEpoch: epoch,
@@ -2384,6 +2390,10 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     const mode = searchModeFor(warmedChunks === state.chunks ? state.warm : null);
     // Recent-commit recency for this space's files, when its folders had history.
     const recency = state.recency && state.recency.spaceId === state.activeSpaceId ? state.recency.byPath : undefined;
+    // Filter out activity log chunks when "Use my notes in search" is OFF
+    const searchChunks = state.includeNotesInSearch
+      ? state.chunks
+      : filterOutActivityLogChunks(state.chunks);
     const retrieveT0 = performance.now();
     let hits: Awaited<ReturnType<typeof runSpaceScopedRetrieval>> = [];
     let hydrated: Awaited<ReturnType<typeof hydratePdfDocumentsForHits>> | null = null;
@@ -2394,7 +2404,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       const expanded = explains ? null : await expandThread({
         canonical,
         turns: state.memory,
-        chunks: state.chunks,
+        chunks: searchChunks,
         resolved,
         retrieve: (threadQuery, scoped) =>
           runSpaceScopedRetrieval({
@@ -2446,7 +2456,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         hits = await runSpaceScopedRetrieval({
           query: canonical,
           previousQuestion,
-          chunks: state.chunks,
+          chunks: searchChunks,
           pack: state.pack,
           spaceState: state,
           workspaceId,
@@ -2657,7 +2667,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       void runSpaceScopedRetrieval({
         query: canonical,
         previousQuestion,
-        chunks: state.chunks,
+        chunks: searchChunks,
         pack: state.pack,
         spaceState: state,
         workspaceId,
