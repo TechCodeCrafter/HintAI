@@ -13,20 +13,20 @@ import { completeChat } from "../ai/synthesis-client.ts";
 import { getDefaultModel } from "../ai/models.ts";
 import type { StandupInput, StandupResult, StandupDraft, RepoCommit, AuthorIdentity } from "./types.ts";
 
-const STANDUP_SYSTEM = `You draft standups for a software engineer. Write exactly 3 lines:
+const STANDUP_SYSTEM = `You draft standups for a software engineer. Write exactly 3 lines with these REQUIRED labels:
 
-LINE 1 (Yesterday): Summarize the commits and notes provided. Use ONLY what is in the input — do not invent or assume anything.
-
-LINE 2 (Today): ONLY write about today's plans if the notes explicitly mention plans, next steps, or "today" items. If notes say nothing about today's plans, output exactly: Today: …
-
-LINE 3 (Blockers): ONLY write about blockers if the notes explicitly mention blockers, questions, or issues. If notes say nothing about blockers, output exactly: Blockers: …
+Yesterday: <summarize the commits and notes — use ONLY what is in the input, never invent>
+Today: <plans from notes, or "…" if notes say nothing about today>
+Blockers: <blockers from notes, or "…" if notes mention no blockers>
 
 Rules:
+- Each line MUST start with its label (Yesterday:/Today:/Blockers:)
 - Write in first person as the engineer
 - Be concise and human, like a senior engineer at standup
 - No bullet points, headers, or markdown
-- Each line must start directly with content (no "Yesterday:", "Today:", "Blockers:" prefixes except for placeholders)
-- NEVER invent information not present in the commits or notes`;
+- NEVER invent information not present in the commits or notes
+- If notes don't mention plans, write exactly: Today: …
+- If notes don't mention blockers, write exactly: Blockers: …`;
 
 function formatCommit(commit: RepoCommit): string {
   const files = commit.files.length > 3
@@ -107,7 +107,10 @@ export function extractTokens(text: string): Set<string> {
   return new Set(words.filter((w) => !stopwords.has(w)));
 }
 
-/** Check if outputLine has meaningful token overlap with sourceTexts. */
+/**
+ * Check if outputLine has meaningful token overlap with sourceTexts.
+ * Requires ≥70% of non-stopword tokens to appear in source material.
+ */
 export function hasTokenOverlap(outputLine: string, sourceTexts: string[]): boolean {
   const outputTokens = extractTokens(outputLine);
   if (outputTokens.size === 0) return false;
@@ -124,7 +127,7 @@ export function hasTokenOverlap(outputLine: string, sourceTexts: string[]): bool
     if (sourceTokens.has(token)) overlap++;
   }
 
-  return overlap >= 1 && overlap / outputTokens.size >= 0.3;
+  return overlap >= 1 && overlap / outputTokens.size >= 0.7;
 }
 
 /** Create a plain list of commit subjects for fallback. */
@@ -144,6 +147,7 @@ export type ValidateInput = {
 /**
  * Post-check: parse model output by labels (Yesterday/Today/Blockers),
  * verify content references only source material, replace invalid lines with placeholders.
+ * Strips labels for display (labels required from model for reliable parsing).
  */
 export function enforceNoInvention(
   text: string,
@@ -178,10 +182,14 @@ export function enforceNoInvention(
     const noteTexts = input.notes.map((n) => n.content);
     const allSources = [...commitTexts, ...noteTexts];
 
-    if (line1 && !hasTokenOverlap(line1, allSources)) {
-      line1 = commitSubjectsFallback(input.commits);
+    // Line 1: validate overlap, fall back to commit subjects if invalid or empty
+    if (!line1 || !hasTokenOverlap(line1, allSources)) {
+      line1 = input.commits.length > 0
+        ? commitSubjectsFallback(input.commits)
+        : "";
     }
 
+    // Lines 2/3: placeholder if no content keywords or no overlap
     if (!hasTodayContent || (line2 && !hasTokenOverlap(line2, noteTexts))) {
       line2 = "…";
     }
@@ -201,7 +209,11 @@ export function enforceNoInvention(
     }
   }
 
-  if (!line1) line1 = "No commits to report.";
+  // Empty line 1 with commits -> fallback, never "No commits to report."
+  if (!line1 && input && input.commits.length > 0) {
+    line1 = commitSubjectsFallback(input.commits);
+  }
+  if (!line1) line1 = "…";
   if (!line2) line2 = "…";
   if (!line3) line3 = "…";
 

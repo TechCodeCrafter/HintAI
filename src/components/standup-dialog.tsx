@@ -11,13 +11,12 @@ import {
   extractUniqueAuthors,
   notesFromLast24Hours,
 } from "@/lib/standup/generate";
-import type { StandupDraft, RepoCommit, AuthorIdentity, STANDUP_CONSENT_KEY } from "@/lib/standup/types";
-
-const CONSENT_KEY = "meethint.standup.consentAcknowledged";
+import type { StandupDraft, RepoCommit, AuthorIdentity } from "@/lib/standup/types";
+import { STANDUP_CONSENT_KEY } from "@/lib/standup/types";
 
 function readConsent(): boolean {
   try {
-    return localStorage.getItem(CONSENT_KEY) === "true";
+    return localStorage.getItem(STANDUP_CONSENT_KEY) === "true";
   } catch {
     return false;
   }
@@ -25,7 +24,7 @@ function readConsent(): boolean {
 
 function writeConsent(): void {
   try {
-    localStorage.setItem(CONSENT_KEY, "true");
+    localStorage.setItem(STANDUP_CONSENT_KEY, "true");
   } catch {
     // Storage not available
   }

@@ -227,10 +227,29 @@ test("extractTokens removes stopwords and short words", () => {
   assert.ok(!tokens.has("am"));
 });
 
-test("hasTokenOverlap returns true when output references source", () => {
+test("hasTokenOverlap returns true when ≥70% tokens match source", () => {
+  // "authentication module" - both tokens appear in source
   assert.ok(hasTokenOverlap(
+    "authentication module",
+    ["feat: add authentication module"],
+  ));
+});
+
+test("hasTokenOverlap returns false when <70% tokens match", () => {
+  // "Implemented the authentication module" has tokens: implemented, authentication, module
+  // Only 2 of 3 (66%) match source - should fail 70% threshold
+  assert.ok(!hasTokenOverlap(
     "Implemented the authentication module",
-    ["feat: add authentication module", "Updated login flow"],
+    ["feat: add authentication module"],
+  ));
+});
+
+test("hasTokenOverlap rejects 50%-invented line", () => {
+  // "Fixed the authentication bug" has tokens: fixed, authentication, bug (3 tokens)
+  // Only "authentication" matches source (1/3 = 33%) - should fail
+  assert.ok(!hasTokenOverlap(
+    "Fixed the authentication bug",
+    ["feat: add authentication module"],
   ));
 });
 
@@ -295,11 +314,13 @@ test("enforceNoInvention pads short output to 3 lines", () => {
   assert.equal(lines[2], "Blockers: …");
 });
 
-test("enforceNoInvention with input validates token overlap", () => {
+test("enforceNoInvention with input validates token overlap at 70%", () => {
   const commits = [makeCommit({ sha: "1", message: "feat: add authentication module" })];
-  const notes = [{ content: "Need to review the API changes", createdAt: now }];
+  const notes = [{ content: "Review API changes today", createdAt: now }];
 
-  const model = "Yesterday: Implemented authentication module\nToday: Review API changes\nBlockers: …";
+  // "authentication module" has 100% overlap with commit
+  // "API changes" has 100% overlap with note
+  const model = "Yesterday: authentication module\nToday: API changes\nBlockers: …";
   const result = enforceNoInvention(model, true, false, {
     commits,
     notes,
@@ -310,7 +331,7 @@ test("enforceNoInvention with input validates token overlap", () => {
 
   assert.equal(lines.length, 3);
   assert.ok(lines[0].includes("authentication"));
-  assert.ok(lines[1].includes("API") || lines[1].includes("review"));
+  assert.ok(lines[1].includes("API") || lines[1].includes("changes"));
   assert.equal(lines[2], "Blockers: …");
 });
 
@@ -339,4 +360,63 @@ test("enforceNoInvention outputs exactly 3 lines with Today/Blockers labels", ()
   assert.equal(lines.length, 3);
   assert.ok(lines[1].startsWith("Today:"));
   assert.ok(lines[2].startsWith("Blockers:"));
+});
+
+test("enforceNoInvention empty line 1 with commits -> commitSubjectsFallback, not 'No commits'", () => {
+  const commits = [makeCommit({ sha: "1", message: "feat: add auth" })];
+  const notes: Array<{ content: string; createdAt: number }> = [];
+
+  // Empty model output for yesterday
+  const model = "Yesterday:\nToday: …\nBlockers: …";
+  const result = enforceNoInvention(model, false, false, {
+    commits,
+    notes,
+    hasTodayContent: false,
+    hasBlockerContent: false,
+  });
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  assert.ok(lines[0].includes("feat: add auth"), "should use commit subject fallback");
+  assert.ok(!lines[0].includes("No commits"), "should never say 'No commits to report.'");
+});
+
+test("enforceNoInvention rejects 50%-invented line and falls back", () => {
+  const commits = [makeCommit({ sha: "1", message: "fix: resolve login bug" })];
+  const notes: Array<{ content: string; createdAt: number }> = [];
+
+  // "Fixed bug in authentication flow" - only "bug" matches (1/4 = 25%), below 70%
+  const model = "Yesterday: Fixed bug in authentication flow\nToday: …\nBlockers: …";
+  const result = enforceNoInvention(model, false, false, {
+    commits,
+    notes,
+    hasTodayContent: false,
+    hasBlockerContent: false,
+  });
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  // Should fall back to commit subjects since invented line fails overlap
+  assert.ok(lines[0].includes("fix: resolve login bug"), "should fall back to commit subjects");
+});
+
+test("enforceNoInvention parses model with required labels", () => {
+  const commits = [makeCommit({ sha: "1", message: "feat: add authentication" })];
+  const notes = [{ content: "Planning to review code today", createdAt: now }];
+
+  // Model now outputs with labels as required by prompt
+  const model = "Yesterday: authentication feature\nToday: review code\nBlockers: …";
+  const result = enforceNoInvention(model, true, false, {
+    commits,
+    notes,
+    hasTodayContent: true,
+    hasBlockerContent: false,
+  });
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  // Labels stripped for line 1, kept for Today/Blockers
+  assert.ok(!lines[0].startsWith("Yesterday:"), "Yesterday label stripped for display");
+  assert.ok(lines[1].startsWith("Today:"), "Today label kept");
+  assert.ok(lines[2].startsWith("Blockers:"), "Blockers label kept");
 });
