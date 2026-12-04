@@ -6,7 +6,7 @@ import type { Evidence } from "./evidence.ts";
 
 export const ANSWER_HISTORY_LIMIT = 50;
 
-export type AnswerHistoryBadge = "from-docs" | "synthesized" | "explained" | "generated";
+export type AnswerHistoryBadge = "from-docs" | "synthesized" | "explained" | "reasoned" | "generated";
 
 export type AnswerHistoryScope = {
   workspaceId?: string;
@@ -52,6 +52,7 @@ export function badgeFromAnswerMode(mode?: AnswerMode, usedEvidence?: boolean): 
   if (mode === "synthesized" && usedEvidence === false) return "generated";
   if (mode === "synthesized") return "synthesized";
   if (mode === "explained") return "explained";
+  if (mode === "reasoned") return "reasoned";
   if (mode === "generated") return "generated";
   if (mode === "docs") return "from-docs";
   return null;
@@ -61,6 +62,7 @@ export function answerModeFromBadge(badge: AnswerHistoryBadge | null | undefined
   if (badge === "from-docs") return "docs";
   if (badge === "synthesized") return "synthesized";
   if (badge === "explained") return "explained";
+  if (badge === "reasoned") return "reasoned";
   if (badge === "generated") return "generated";
   return undefined;
 }

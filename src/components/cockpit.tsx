@@ -63,9 +63,11 @@ import { pathExcluded } from "@/lib/context/exclusions";
 import { isPdfSource } from "@/lib/context/types";
 import {
   EXPLAINED_NOTE,
+  REASONED_NOTE,
   cardUsedEvidence,
   isExplainedAnswer,
   isGeneratedAnswer,
+  isReasonedAnswer,
   receiptKicker,
 } from "@/lib/search/answer-mode";
 import { VerifiedCitations } from "@/components/verified-citations";
@@ -121,6 +123,8 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const setOverlay = useMeetHint((s) => s.setOverlay);
   const autoAnswer = useMeetHint((s) => s.autoAnswer);
   const setAutoAnswer = useMeetHint((s) => s.setAutoAnswer);
+  const allowTypedReasoning = useMeetHint((s) => s.allowTypedReasoning);
+  const setAllowTypedReasoning = useMeetHint((s) => s.setAllowTypedReasoning);
   const activeSpaceId = useMeetHint((s) => s.activeSpaceId);
   const authorizedSourceIds = useMeetHint((s) => s.authorizedSourceIds);
   const contextStatus = useMeetHint((s) => s.contextStatus);
@@ -454,6 +458,23 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
                 aria-hidden="true"
               />
               <span className="hidden lg:inline">Auto answer</span>
+            </Button>
+            <Button
+              variant="quiet"
+              size="sm"
+              data-testid="allow-reasoning-toggle"
+              aria-pressed={allowTypedReasoning}
+              aria-label={allowTypedReasoning ? "General reasoning on" : "General reasoning off"}
+              title="When files have no answer, offer general reasoning for typed questions (not live meetings)"
+              disabled={!searchReady}
+              className={allowTypedReasoning ? "border-transparent bg-accent-soft text-fg" : undefined}
+              onClick={() => setAllowTypedReasoning(!allowTypedReasoning)}
+            >
+              <span
+                className={cn("size-1.5 rounded-full", allowTypedReasoning ? "bg-accent" : "bg-gutter")}
+                aria-hidden="true"
+              />
+              <span className="hidden lg:inline">General reasoning</span>
             </Button>
             <Button
               variant="quiet"
@@ -2091,6 +2112,11 @@ function CardPane({
                     {isExplainedAnswer(card?.answerMode) ? (
                       <p className="generated-note" data-testid="explained-note">
                         {EXPLAINED_NOTE}
+                      </p>
+                    ) : null}
+                    {isReasonedAnswer(card?.answerMode) ? (
+                      <p className="generated-note" data-testid="reasoned-note">
+                        {REASONED_NOTE}
                       </p>
                     ) : null}
                     {card?.modelFallback ? (

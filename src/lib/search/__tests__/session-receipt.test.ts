@@ -152,7 +152,7 @@ test("the receipt carries each question's outcome, counts them, and gives a sile
       ["b", "unsupported", "silent"],
     ],
   );
-  assert.deepEqual(receipt.outcomes, { cited: 1, explained: 0, silent: 1 });
+  assert.deepEqual(receipt.outcomes, { cited: 1, explained: 0, reasoned: 0, silent: 1 });
   assert.equal(receipt.answeredCount, 1);
   assert.equal(receipt.unsupportedCount, 1);
   assert.equal(receiptTally(receipt), "1 answered from a cited statement · 1 silent");
@@ -169,8 +169,8 @@ test("the receipt carries each question's outcome, counts them, and gives a sile
 
 test("an explanation is listed apart from cited statements, and the receipt says its wording was not checked", () => {
   const receipt = buildSessionReceipt([CITED, SILENT, EXPLAINED], "Acme SE pack");
-  assert.deepEqual(receipt.outcomes, { cited: 1, explained: 1, silent: 1 });
-  assert.equal(receipt.outcomes.cited + receipt.outcomes.explained + receipt.outcomes.silent, receipt.entries.length);
+  assert.deepEqual(receipt.outcomes, { cited: 1, explained: 1, reasoned: 0, silent: 1 });
+  assert.equal(receipt.outcomes.cited + receipt.outcomes.explained + receipt.outcomes.reasoned + receipt.outcomes.silent, receipt.entries.length);
   assert.equal(
     receiptTally(receipt),
     "1 answered from a cited statement · 1 silent · 1 explained from cited code",
@@ -184,6 +184,6 @@ test("an explanation is listed apart from cited statements, and the receipt says
 
 test("an empty receipt says so", () => {
   const receipt = buildSessionReceipt([], "Acme SE pack");
-  assert.deepEqual(receipt.outcomes, { cited: 0, explained: 0, silent: 0 });
+  assert.deepEqual(receipt.outcomes, { cited: 0, explained: 0, reasoned: 0, silent: 0 });
   assert.match(formatSessionReceiptText(receipt), /No questions were recorded in this session\./);
 });

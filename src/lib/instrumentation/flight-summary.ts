@@ -51,6 +51,7 @@ const TIER_LABELS: Record<AnswerTier, string> = {
   grounded: "grounded",
   synthesis: "synthesis",
   localCard: "localCard",
+  reasoned: "reasoned",
   silent: "silent-reason",
 };
 

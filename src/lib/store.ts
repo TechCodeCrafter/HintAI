@@ -329,6 +329,19 @@ type MeetHintState = {
   /** What the last search indexed, ranked and answered with. Memory only. */
   searchDetails: SearchDetails | null;
   autoAnswer: boolean;
+  /**
+   * When true, Tier 2 general reasoning is allowed for typed questions outside
+   * live meetings. This is the user-visible setting "General reasoning for
+   * typed questions". Default ON since the owner asked for auto-select.
+   */
+  allowTypedReasoning: boolean;
+  /**
+   * When true, Tier 2 general reasoning is allowed even during live meetings.
+   * Off by default to preserve pure cite-or-silence in meetings. When on, the
+   * Card still carries the Reasoned badge to distinguish from cited answers.
+   * No UI to enable this yet - documented for future use.
+   */
+  allowLiveReasoning: boolean;
   subscription: SubscriptionTier;
   selectedModelId: string;
   extractRemaining: number;
@@ -388,6 +401,8 @@ type MeetHintState = {
   setSearchDetailsOn: (value: boolean) => void;
   setAutoAnswer: (value: boolean) => void;
   setIncludeNotesInSearch: (value: boolean) => Promise<void>;
+  setAllowTypedReasoning: (value: boolean) => void;
+  setAllowLiveReasoning: (value: boolean) => void;
   setSubscription: (tier: SubscriptionTier) => void;
   setSelectedModelId: (id: string) => void;
   requestUpgrade: (feature: string) => void;
@@ -804,6 +819,8 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   searchDetailsOn: false,
   searchDetails: null,
   autoAnswer: true,
+  allowTypedReasoning: true,
+  allowLiveReasoning: false,
   subscription: "free",
   selectedModelId: getDefaultModel().id,
   extractRemaining: EXTRACT_DAILY_LIMIT,
@@ -885,6 +902,14 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         // Settings update failed; in-memory value still applied
       }
     }
+  },
+  setAllowTypedReasoning: (value) => {
+    writeAllowTypedReasoning(value);
+    set({ allowTypedReasoning: value });
+  },
+  setAllowLiveReasoning: (value) => {
+    writeAllowLiveReasoning(value);
+    set({ allowLiveReasoning: value });
   },
   setSubscription: (tier) => {
     writeSubscription(tier);
@@ -2400,6 +2425,11 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     // asks what a piece of code does is answered by a model explaining the
     // whole function, read from the file, on a Card badged as an explanation.
     const intent = live ? undefined : explainIntentOf(query, state.chunks, state.pack.excludePatterns);
+    // Tier 2 general reasoning: controlled by user settings.
+    // - For typed questions (not live): uses allowTypedReasoning (default ON)
+    // - For live meetings: uses allowLiveReasoning (default OFF, no UI yet)
+    // The card carries the Reasoned badge either way.
+    const allowReasoning = live ? state.allowLiveReasoning : state.allowTypedReasoning;
     // Such a question names its code, so the function is found by name in the
     // whole space. It is not first looked up in the files the thread cited,
     // where the composer would answer it with a line from nearby. With no
@@ -2460,6 +2490,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
             retrieveMs: threadMs,
             indexedChunks: state.chunks.length,
             localOnly: "thread",
+            vocab: state.vocab,
           });
           return { ...answered, hydrated: context, threadMs };
         },
@@ -2564,6 +2595,8 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
           measureProgressive: isFlightRecorder(),
           localOnly: modelQuotaSpent ? "quota" : undefined,
           intent,
+          allowReasoning,
+          vocab: state.vocab,
         });
       } catch (error) {
         searchFailed(error);
@@ -2735,10 +2768,14 @@ export function hydrateClientPrefs() {
     selectedModelId: readSelectedModelId(),
     extractRemaining: extractRemaining(),
     searchDetailsOn: readSearchDetailsOn(),
+    allowTypedReasoning: readAllowTypedReasoning(),
+    allowLiveReasoning: readAllowLiveReasoning(),
   });
 }
 
 const SEARCH_DETAILS_KEY = "meethint.searchDetails";
+const TYPED_REASONING_KEY = "meethint.allowTypedReasoning";
+const LIVE_REASONING_KEY = "meethint.allowLiveReasoning";
 
 /** The panel stays as it was left, so a reload mid-meeting does not close it. */
 function readSearchDetailsOn(): boolean {
@@ -2754,6 +2791,45 @@ function writeSearchDetailsOn(value: boolean): void {
     if (typeof localStorage === "undefined") return;
     if (value) localStorage.setItem(SEARCH_DETAILS_KEY, "on");
     else localStorage.removeItem(SEARCH_DETAILS_KEY);
+  } catch {
+    /* private mode or storage disabled: the toggle still works for this tab */
+  }
+}
+
+/** Reasoning toggles persist so the user's preference survives reload. */
+function readAllowTypedReasoning(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return true; // default ON
+    const stored = localStorage.getItem(TYPED_REASONING_KEY);
+    return stored === null ? true : stored === "on"; // default ON if not set
+  } catch {
+    return true;
+  }
+}
+
+function writeAllowTypedReasoning(value: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(TYPED_REASONING_KEY, value ? "on" : "off");
+  } catch {
+    /* private mode or storage disabled: the toggle still works for this tab */
+  }
+}
+
+function readAllowLiveReasoning(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false; // default OFF
+    return localStorage.getItem(LIVE_REASONING_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function writeAllowLiveReasoning(value: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (value) localStorage.setItem(LIVE_REASONING_KEY, "on");
+    else localStorage.removeItem(LIVE_REASONING_KEY);
   } catch {
     /* private mode or storage disabled: the toggle still works for this tab */
   }
