@@ -26,9 +26,9 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
+import { HelpedFeedback, answerKindFromCard } from "@/components/helped-feedback";
 import { ActivityLogDialog } from "@/components/activity-log-dialog";
 import { useActivityLogSync } from "@/lib/activity-log/use-activity-log-sync";
-import { AnswerFeedback } from "@/components/answer-feedback";
 import { SearchDetailsPanel, SearchDetailsToggle } from "@/components/search-details";
 import { SilenceReason } from "@/components/silence-reason";
 import { ApiKeySettings } from "@/components/api-key-settings";
@@ -2061,14 +2061,14 @@ function CardPane({
           {searching ? <span className="search-spin" aria-label="Searching" /> : null}
         </span>
         <span className="ground-head-right flex items-center gap-1">
-          {card?.say && card.answerId && card.flightTier != null && card.flightLatencyMs != null ? (
-            <AnswerFeedback
-              traceId={card.answerId}
+          {card && card.answerId && activeSpaceId && card.flightTier != null && card.flightLatencyMs != null ? (
+            <HelpedFeedback
               answerId={card.answerId}
+              answerKind={answerKindFromCard(card)}
               tier={card.flightTier}
               latencyMs={card.flightLatencyMs}
               workspaceId={currentWorkspaceId() ?? defaultWorkspaceId()}
-              spaceId={activeSpaceId ?? undefined}
+              spaceId={activeSpaceId}
               sourceIds={telemetryFromCard(card).sourceIds}
             />
           ) : null}

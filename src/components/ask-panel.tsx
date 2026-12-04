@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnswerFeedback } from "@/components/answer-feedback";
+import { HelpedFeedback, answerKindFromCard } from "@/components/helped-feedback";
 import { AnswerSay } from "@/components/answer-say";
 import { AnswerModeBadge } from "@/components/answer-mode-control";
 import { BetaSearchScopeNote } from "@/components/beta-onboarding";
@@ -154,11 +154,11 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
             <p className="text-xs text-muted">{card.query}</p>
             {card.say ? (
               <>
-                <div className="flex items-center justify-end">
-                  {card.answerId && card.flightTier != null && card.flightLatencyMs != null ? (
-                    <AnswerFeedback
-                      traceId={card.answerId}
+                <div className="flex items-center justify-end gap-1">
+                  {card.answerId && spaceId && card.flightTier != null && card.flightLatencyMs != null ? (
+                    <HelpedFeedback
                       answerId={card.answerId}
+                      answerKind={answerKindFromCard(card)}
                       tier={card.flightTier}
                       latencyMs={card.flightLatencyMs}
                       workspaceId={currentWorkspaceId() ?? defaultWorkspaceId()}
@@ -186,7 +186,22 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
               </>
             ) : card.silence ? (
               // This page has no file viewer, so the files are listed and not opened.
-              <SilenceReason card={card} hits={considered} />
+              <>
+                <SilenceReason card={card} hits={considered} />
+                {card.answerId && spaceId && card.flightTier != null && card.flightLatencyMs != null ? (
+                  <div className="flex justify-end">
+                    <HelpedFeedback
+                      answerId={card.answerId}
+                      answerKind="silent"
+                      tier={card.flightTier}
+                      latencyMs={card.flightLatencyMs}
+                      workspaceId={currentWorkspaceId() ?? defaultWorkspaceId()}
+                      spaceId={spaceId}
+                      sourceIds={telemetryFromCard(card).sourceIds}
+                    />
+                  </div>
+                ) : null}
+              </>
             ) : (
               <>
                 {card.reason ? (
