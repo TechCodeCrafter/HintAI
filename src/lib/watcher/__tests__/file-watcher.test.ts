@@ -189,3 +189,80 @@ test("watcher stop clears all state", async () => {
   assert.ok(!watcher.state.watching);
   assert.equal(watcher.state.changesDetected, 0);
 });
+
+test("watcher defers re-index when canSwapPack returns false", async () => {
+  const watcher = new FileWatcher();
+  let fileContent = "const a = 1;";
+  let lastModified = 1000;
+  
+  const dir: DirectoryLike = {
+    name: "test-dir",
+    async *values() {
+      yield {
+        kind: "file" as const,
+        name: "test.ts",
+        getFile: async () => new File([fileContent], "test.ts", { lastModified }),
+      };
+    },
+  };
+
+  const reindexCalls: string[][] = [];
+  const skippedLogs: string[] = [];
+  let canSwap = true;
+
+  await watcher.start(dir, {
+    onChangesDetected: () => {},
+    onReindexTriggered: (paths) => reindexCalls.push(paths),
+    onLog: (log) => {
+      if (log.action === "skipped") skippedLogs.push(log.message ?? "");
+    },
+    canSwapPack: () => canSwap,
+  });
+
+  // Block swapping (simulate Listen armed)
+  canSwap = false;
+  
+  // Simulate file change
+  fileContent = "const a = 2;";
+  lastModified = 2000;
+  
+  // Force a check
+  watcher.forceCheck();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  
+  // Should not have re-indexed yet
+  assert.equal(reindexCalls.length, 0, "should not re-index while canSwapPack returns false");
+  assert.ok(watcher.state.pausedForListen, "should be paused for Listen");
+  assert.ok(skippedLogs.some((l) => l.includes("Deferring")), "should log deferral");
+
+  // Now allow swapping and resume
+  canSwap = true;
+  watcher.resumeDeferred();
+  
+  // Should have re-indexed now
+  assert.equal(reindexCalls.length, 1, "should re-index after resumeDeferred");
+  assert.ok(reindexCalls[0].includes("test.ts"), "should include the changed file");
+  assert.ok(!watcher.state.pausedForListen, "should no longer be paused");
+
+  watcher.stop();
+});
+
+test("watcher getHandle returns the directory handle", async () => {
+  const watcher = new FileWatcher();
+  const dir = createMockDirectory([
+    { name: "test.ts", lastModified: 1000, size: 10, content: "const a = 1;" },
+  ]);
+
+  assert.equal(watcher.getHandle(), null, "handle should be null before start");
+
+  await watcher.start(dir, {
+    onChangesDetected: () => {},
+    onReindexTriggered: () => {},
+  });
+
+  assert.ok(watcher.getHandle() !== null, "handle should be set after start");
+  assert.equal(watcher.getHandle()?.name, "test-dir", "handle name should match");
+
+  watcher.stop();
+  assert.equal(watcher.getHandle(), null, "handle should be null after stop");
+});

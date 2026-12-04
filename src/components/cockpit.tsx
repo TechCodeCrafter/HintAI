@@ -96,7 +96,7 @@ import { CodeHeavyHint } from "@/components/code-heavy-hint";
 import { IndexSummaryNote } from "@/components/index-summary-note";
 import { SourceFileList } from "@/components/source-file-list";
 import { useIndexedFileCount } from "@/components/use-indexed-file-count";
-import { useFileWatcher, getWatcherHandle } from "@/lib/watcher/use-file-watcher";
+import { useFileWatcher } from "@/lib/watcher/use-file-watcher";
 
 type MobilePane = "repo" | "room" | "card";
 
@@ -447,7 +447,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
               />
               <span className="hidden lg:inline">Auto answer</span>
             </Button>
-            {getWatcherHandle() ? (
+            {fileWatcher.hasHandle ? (
               <Button
                 variant="quiet"
                 size="sm"

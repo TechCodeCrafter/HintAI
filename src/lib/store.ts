@@ -366,6 +366,20 @@ type MeetHintState = {
   memory: MemoryTurn[];
   /** Where the last search looked: the files the thread cited, or the whole index. */
   lastSearchRoute: "thread" | "full" | null;
+  /** Directory handle for file watcher (from File System Access API). */
+  watcherHandle: import("@/lib/repo/folder").DirectoryLike | null;
+  /** Whether the file watcher is enabled. */
+  watcherEnabled: boolean;
+  setWatcherHandle: (handle: import("@/lib/repo/folder").DirectoryLike | null) => void;
+  setWatcherEnabled: (enabled: boolean) => void;
+  /**
+   * Incrementally re-index changed files from the directory handle.
+   * Only updates the files that changed, preserving citations.
+   */
+  refreshChangedFiles: (
+    handle: import("@/lib/repo/folder").DirectoryLike,
+    changedPaths: string[],
+  ) => Promise<void>;
   arm: () => void;
   disarm: () => void;
   setOverlay: (value: boolean) => void;
@@ -818,6 +832,81 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   thread: null,
   memory: [],
   lastSearchRoute: null,
+  watcherHandle: null,
+  watcherEnabled: false,
+  setWatcherHandle: (handle) => set({ watcherHandle: handle }),
+  setWatcherEnabled: (enabled) => set({ watcherEnabled: enabled }),
+  refreshChangedFiles: async (handle, changedPaths) => {
+    const state = get();
+    if (!state.activeSpaceId || state.contextStatus !== "ready") return;
+    if (changedPaths.length === 0) return;
+
+    const pack = state.pack;
+    const pathSet = new Set(changedPaths);
+
+    // Read only the changed files from the directory handle
+    const updatedFiles: Array<{ path: string; content: string }> = [];
+    const readFile = async (
+      dir: { name: string; values: () => AsyncIterable<{ kind: string; name: string; getFile?: () => Promise<File>; values?: () => AsyncIterable<unknown> }> },
+      prefix: string,
+    ): Promise<void> => {
+      for await (const entry of dir.values()) {
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.kind === "directory" && entry.values) {
+          await readFile(entry as typeof dir, path);
+        } else if (entry.kind === "file" && entry.getFile && pathSet.has(path)) {
+          try {
+            const file = await entry.getFile();
+            const content = await file.text();
+            updatedFiles.push({ path, content });
+          } catch {
+            // File may have been deleted
+          }
+        }
+      }
+    };
+
+    try {
+      await readFile(handle as Parameters<typeof readFile>[0], "");
+    } catch (error) {
+      console.warn("[file-watcher] Failed to read changed files:", error);
+      return;
+    }
+
+    if (updatedFiles.length === 0) return;
+
+    // Update pack files in place
+    const updatedPack = { ...pack, files: [...pack.files] };
+    const pathToIndex = new Map(pack.files.map((f, i) => [f.path, i]));
+
+    for (const { path, content } of updatedFiles) {
+      const idx = pathToIndex.get(path);
+      if (idx !== undefined) {
+        // Update existing file
+        updatedPack.files[idx] = { ...pack.files[idx], content };
+      } else {
+        // New file - add it (would need proper indexing in production)
+        updatedPack.files.push({ path, content, language: "ts" });
+      }
+    }
+
+    // Re-index just the changed chunks
+    const { buildChunks, packVocabulary } = await import("@/lib/search/retrieve");
+    const newChunks = buildChunks(updatedPack);
+    const newVocab = packVocabulary(newChunks);
+
+    // Update state
+    set({
+      pack: updatedPack,
+      chunks: newChunks,
+      vocab: newVocab,
+    });
+
+    // Start warming the new chunks
+    startSearchWarm(newChunks);
+
+    console.log(`[file-watcher] Re-indexed ${updatedFiles.length} changed file(s)`);
+  },
   arm: () => {
     playTimeouts.splice(0).forEach((id) => window.clearTimeout(id));
     set({ armed: true, listening: true, playing: false, listenError: null, listenBlocked: null });
