@@ -19,8 +19,10 @@ import {
 } from "../source-write.ts";
 import type { ContextRecord, SourceDraft, StoredSource, UpsertDraft } from "../types.ts";
 import { isPdfSource, isTextSource, metadataOnly } from "../types.ts";
+import type { ActivityLogEntry } from "../../activity-log/types.ts";
 import type { MeetingRecord } from "../../audit/types.ts";
 import {
+  ACTIVITY_LOG_INDEXES,
   CONTEXT_INDEXES,
   DATABASE_NAME,
   DATABASE_VERSION,
@@ -54,6 +56,7 @@ class MeetHintDatabase extends Dexie {
   normalizedDocuments!: Table<NormalizedDocumentRow, string>;
   meetings!: Table<MeetingRecord, string>;
   spaces!: Table<SpaceRecord, string>;
+  activityLogs!: Table<ActivityLogEntry, string>;
 
   constructor(name = DATABASE_NAME) {
     super(name);
@@ -131,6 +134,18 @@ class MeetHintDatabase extends Dexie {
     // 7: text chunks are stored a file to a row (`sourceChunks`). Nothing is
     // moved: chunks already in `storedChunks` are still read from there, and
     // a file goes to the new table the next time it is chunked.
+    this.version(7).stores({
+      contexts: CONTEXT_INDEXES,
+      sources: SOURCE_INDEXES,
+      indexedSources: INDEXED_SOURCE_INDEXES,
+      storedChunks: STORED_CHUNK_INDEXES,
+      sourceChunks: SOURCE_CHUNK_INDEXES,
+      sourceBlobs: SOURCE_BLOB_INDEXES,
+      normalizedDocuments: NORMALIZED_DOCUMENT_INDEXES,
+      meetings: MEETING_INDEXES,
+      spaces: SPACE_INDEXES,
+    });
+    // 8: activity log table for timestamped markdown entries.
     this.version(DATABASE_VERSION).stores({
       contexts: CONTEXT_INDEXES,
       sources: SOURCE_INDEXES,
@@ -141,6 +156,7 @@ class MeetHintDatabase extends Dexie {
       normalizedDocuments: NORMALIZED_DOCUMENT_INDEXES,
       meetings: MEETING_INDEXES,
       spaces: SPACE_INDEXES,
+      activityLogs: ACTIVITY_LOG_INDEXES,
     });
   }
 }
