@@ -10,7 +10,7 @@ import {
   requireSynthesisUserId,
   validateSynthesisPayload,
 } from "./synthesis-guard.server.ts";
-import { completeSynthesisDirect, type SpeakPolicy, type SynthesisDirectInput } from "./synthesis-client.ts";
+import { completeSynthesisDirect, type SpeakPolicy, normalizePolicy, type SynthesisDirectInput } from "./synthesis-client.ts";
 
 type Payload = {
   query: string;
@@ -46,7 +46,7 @@ export const providerKeyStatus = createServerFn({ method: "GET" }).handler(async
   xai: Boolean(process.env.XAI_API_KEY),
 }));
 
-type SpeakInput = {
+export type SpeakInput = {
   query?: string;
   prompt?: string;
   modelId?: string;
@@ -63,7 +63,8 @@ type SpeakInput = {
   };
 };
 
-function speakInput(input: SpeakInput): {
+/** Exported for testing. Validates and normalizes synthesis input. */
+export function speakInput(input: SpeakInput): {
   query: string;
   prompt: string;
   modelId?: string;
@@ -79,7 +80,7 @@ function speakInput(input: SpeakInput): {
     prompt: typeof inner.prompt === "string" ? inner.prompt : "",
     modelId: typeof inner.modelId === "string" ? inner.modelId : undefined,
     maxTokens: typeof inner.maxTokens === "number" ? inner.maxTokens : undefined,
-    policy: policy === "synthesize" || policy === "explain" ? policy : "extract",
+    policy: normalizePolicy(policy),
     keys: inner.keys,
   };
 }

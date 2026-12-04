@@ -571,7 +571,7 @@ test("reasoned answers are excluded from saidWithCitation (Claim Audit input)", 
   // Convert to history item format for saidWithCitation check
   const historyItem = {
     say: routed.card.say,
-    badge: routed.card.answerMode === "reasoned" ? "reasoned" as const : undefined,
+    badge: routed.card.answerMode === "reasoned" ? "reasoned" as const : null,
     citations: routed.card.citations,
   };
   

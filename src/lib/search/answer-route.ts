@@ -141,6 +141,13 @@ export type RouteSearchOpts = GenerateOpts & {
    * reasoning during live meetings.
    */
   allowReasoning?: boolean;
+  /**
+   * Vocabulary from the loaded pack. When provided, shouldTryTier2 uses it
+   * to detect project-specific terms (case-insensitive) that should block
+   * Tier 2 reasoning. E.g., if "acme" is in the vocab, "Should we tell acme"
+   * stays silent because it's about the project's specific entity.
+   */
+  vocab?: Set<string>;
 };
 
 function noteError(first: string | undefined, result: AnswerResult): string | undefined {
@@ -296,7 +303,7 @@ async function tryTier2Answer(
   opts?: RouteSearchOpts,
 ): Promise<RoutedSearchAnswer | null> {
   if (!opts?.allowReasoning || opts?.localOnly) return null;
-  if (!shouldTryTier2(query, hits)) return null;
+  if (!shouldTryTier2(query, hits, opts?.vocab)) return null;
 
   const tier2Start = performance.now();
   const reasoned = await generateReasonedAnswer(query, t0, {

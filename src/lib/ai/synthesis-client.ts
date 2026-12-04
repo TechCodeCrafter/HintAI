@@ -1,7 +1,7 @@
 import { llmDebug } from "../debug.ts";
 import { getDefaultModel, getModelById, type ModelOption, type ModelProvider, type ProviderKeys } from "./models.ts";
-
-export type SpeakPolicy = "extract" | "synthesize" | "explain" | "reasoning";
+import { type SpeakPolicy, normalizePolicy } from "./speak-policy.ts";
+export { type SpeakPolicy, normalizePolicy } from "./speak-policy.ts";
 
 function envKey(provider: ModelProvider): string | undefined {
   if (provider === "openai") return process.env.OPENAI_API_KEY;
