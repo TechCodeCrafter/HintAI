@@ -2024,11 +2024,17 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   },
   dismissPackNotice: () => set({ packNotice: null }),
   updateActivityLogFiles: (entries) => {
-    if (entries.length === 0) return;
     const state = get();
     const activityFiles = entriesToPackFiles(entries);
-    if (activityFiles.length === 0) return;
+    // Always merge (even with empty activityFiles) to clear stale activity-log files
     const mergedFiles = mergeActivityLogIntoFiles(state.pack.files, activityFiles);
+    // Skip update if the file list is unchanged
+    if (
+      mergedFiles.length === state.pack.files.length &&
+      mergedFiles.every((f, i) => state.pack.files[i]?.path === f.path)
+    ) {
+      return;
+    }
     const updatedPack = { ...state.pack, files: mergedFiles };
     const runtime = runtimeFromPack(updatedPack);
     set({

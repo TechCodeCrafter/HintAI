@@ -81,6 +81,7 @@ function dateFileName(date: Date): string {
 
 /**
  * Writes or updates the markdown file for the given date with all entries from that day.
+ * If no entries remain for the day, removes the file.
  */
 export async function syncDayToFile(
   entries: ActivityLogEntry[],
@@ -91,15 +92,45 @@ export async function syncDayToFile(
   if (!handle || !isFileSyncEnabled()) return false;
 
   const content = dayLogContent(entries, date);
-  if (!content) return false;
+  const fileName = dateFileName(date);
 
   try {
     const logDir = await ensureActivityLogDir(handle);
-    const fileName = dateFileName(date);
+
+    if (!content) {
+      // No entries for this day — remove the file
+      try {
+        await logDir.removeEntry(fileName);
+      } catch {
+        // File may not exist, which is fine
+      }
+      return true;
+    }
+
     const fileHandle = await logDir.getFileHandle(fileName, { create: true });
     const writable = await fileHandle.createWritable();
     await writable.write(content);
     await writable.close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Removes the file for a day if it exists. Use when all entries for a day are deleted.
+ */
+export async function removeDayFile(
+  date: Date,
+  folderHandle?: FileSystemDirectoryHandle | null,
+): Promise<boolean> {
+  const handle = folderHandle ?? cachedFolderHandle;
+  if (!handle || !isFileSyncEnabled()) return false;
+
+  try {
+    const logDir = await ensureActivityLogDir(handle);
+    const fileName = dateFileName(date);
+    await logDir.removeEntry(fileName);
     return true;
   } catch {
     return false;

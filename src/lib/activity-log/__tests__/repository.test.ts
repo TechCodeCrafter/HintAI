@@ -104,3 +104,82 @@ test("entriesFromLast24Hours returns empty when no recent entries", () => {
   const filtered = entriesFromLast24Hours(entries);
   assert.equal(filtered.length, 0);
 });
+
+test("listForSpace filters by spaceId and uses 30-day window", async () => {
+  const repo = createMemoryActivityLogRepository();
+  const now = Date.now();
+  
+  // Entry in space-a, recent
+  const spaceA = newActivityLogEntry("Space A note", "space-a");
+  spaceA.createdAt = now - 2 * 60 * 60 * 1000;
+  
+  // Entry in space-b, recent
+  const spaceB = newActivityLogEntry("Space B note", "space-b");
+  spaceB.createdAt = now - 2 * 60 * 60 * 1000;
+  
+  // Entry in space-a, 60 days old (outside window)
+  const spaceAOld = newActivityLogEntry("Space A old note", "space-a");
+  spaceAOld.createdAt = now - 60 * 24 * 60 * 60 * 1000;
+  
+  await repo.put(spaceA);
+  await repo.put(spaceB);
+  await repo.put(spaceAOld);
+  
+  const spaceAEntries = await repo.listForSpace("space-a");
+  assert.equal(spaceAEntries.length, 1, "should only get recent space-a entry");
+  assert.equal(spaceAEntries[0].content, "Space A note");
+  
+  const spaceBEntries = await repo.listForSpace("space-b");
+  assert.equal(spaceBEntries.length, 1, "should only get space-b entry");
+  assert.equal(spaceBEntries[0].content, "Space B note");
+});
+
+test("listForSpaceSince filters by spaceId and timestamp", async () => {
+  const repo = createMemoryActivityLogRepository();
+  const now = Date.now();
+  
+  // Entry in space-a, 2 hours ago
+  const recent = newActivityLogEntry("Recent note", "space-a");
+  recent.createdAt = now - 2 * 60 * 60 * 1000;
+  
+  // Entry in space-a, 48 hours ago
+  const old = newActivityLogEntry("Old note", "space-a");
+  old.createdAt = now - 48 * 60 * 60 * 1000;
+  
+  // Entry in space-b, 2 hours ago
+  const otherSpace = newActivityLogEntry("Other space", "space-b");
+  otherSpace.createdAt = now - 2 * 60 * 60 * 1000;
+  
+  await repo.put(recent);
+  await repo.put(old);
+  await repo.put(otherSpace);
+  
+  const since24h = await repo.listForSpaceSince("space-a", now - 24 * 60 * 60 * 1000);
+  assert.equal(since24h.length, 1, "should only get recent space-a entry");
+  assert.equal(since24h[0].content, "Recent note");
+});
+
+test("cross-space isolation: space B entries never appear in space A query", async () => {
+  const repo = createMemoryActivityLogRepository();
+  
+  // Create entries for different spaces
+  const entryA = newActivityLogEntry("Secret space A data", "space-a");
+  const entryB = newActivityLogEntry("Confidential space B data", "space-b");
+  const entryC = newActivityLogEntry("Private space C data", "space-c");
+  
+  await repo.put(entryA);
+  await repo.put(entryB);
+  await repo.put(entryC);
+  
+  // Query space A - should NEVER see B or C entries
+  const spaceAEntries = await repo.listForSpace("space-a");
+  assert.equal(spaceAEntries.length, 1);
+  assert.ok(!spaceAEntries.some((e) => e.content.includes("space B")));
+  assert.ok(!spaceAEntries.some((e) => e.content.includes("space C")));
+  
+  // Query space B - should NEVER see A or C entries
+  const spaceBEntries = await repo.listForSpace("space-b");
+  assert.equal(spaceBEntries.length, 1);
+  assert.ok(!spaceBEntries.some((e) => e.content.includes("space A")));
+  assert.ok(!spaceBEntries.some((e) => e.content.includes("space C")));
+});

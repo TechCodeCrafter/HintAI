@@ -5,9 +5,12 @@ import {
   isActivityLogPath,
   entriesToPackFiles,
   mergeActivityLogIntoFiles,
+  ACTIVITY_LOG_LABEL,
 } from "../index-bridge.ts";
 import { newActivityLogEntry } from "../types.ts";
 import type { RepoFile } from "../../repo/types.ts";
+import { citationChipText } from "../../search/cite.ts";
+import type { FileCitation } from "../../repo/types.ts";
 
 test("activityLogPath formats date correctly", () => {
   const date = new Date("2024-03-15T10:30:00Z");
@@ -89,4 +92,64 @@ test("mergeActivityLogIntoFiles preserves non-activity-log files", () => {
   assert.ok(merged.some((f) => f.path === "src/app.ts"));
   assert.ok(merged.some((f) => f.path === "docs/guide.md"));
   assert.ok(merged.some((f) => f.path === "activity-log/2024-03-15.md"));
+});
+
+test("empty entries clears all activity-log files from pack", () => {
+  const existing: RepoFile[] = [
+    { path: "src/index.ts", language: "typescript", content: "// code" },
+    { path: "activity-log/2024-03-14.md", language: "markdown", content: "# Day 1" },
+    { path: "activity-log/2024-03-15.md", language: "markdown", content: "# Day 2" },
+    { path: "README.md", language: "markdown", content: "# Project" },
+  ];
+
+  // Empty array removes all activity-log files
+  const merged = mergeActivityLogIntoFiles(existing, []);
+
+  assert.equal(merged.length, 2, "should only have non-activity-log files");
+  assert.ok(merged.some((f) => f.path === "src/index.ts"));
+  assert.ok(merged.some((f) => f.path === "README.md"));
+  assert.ok(!merged.some((f) => isActivityLogPath(f.path)), "no activity-log files remain");
+});
+
+test("deleting last entry removes activity-log files from pack", () => {
+  const existing: RepoFile[] = [
+    { path: "src/index.ts", language: "typescript", content: "// code" },
+    { path: "activity-log/2024-03-15.md", language: "markdown", content: "# Log" },
+  ];
+
+  // After deleting the last entry, entriesToPackFiles returns []
+  const afterDelete = entriesToPackFiles([]);
+  const merged = mergeActivityLogIntoFiles(existing, afterDelete);
+
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].path, "src/index.ts");
+  assert.ok(!merged.some((f) => isActivityLogPath(f.path)));
+});
+
+test("activity log citations show 'Your note' label", () => {
+  const activityLogCitation: FileCitation = {
+    kind: "file",
+    path: "activity-log/2024-03-15.md",
+    line: 5,
+    label: "activity-log/2024-03-15.md:5",
+  };
+  
+  const regularCitation: FileCitation = {
+    kind: "file",
+    path: "src/index.ts",
+    line: 10,
+    label: "src/index.ts:10",
+  };
+  
+  const activityChip = citationChipText(activityLogCitation);
+  const regularChip = citationChipText(regularCitation);
+  
+  assert.ok(activityChip.includes(ACTIVITY_LOG_LABEL), 
+    `activity log citation should show "${ACTIVITY_LOG_LABEL}" label`);
+  assert.ok(!regularChip.includes(ACTIVITY_LOG_LABEL),
+    "regular citation should not show activity log label");
+});
+
+test("ACTIVITY_LOG_LABEL is 'Your note'", () => {
+  assert.equal(ACTIVITY_LOG_LABEL, "Your note");
 });

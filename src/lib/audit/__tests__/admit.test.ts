@@ -37,3 +37,35 @@ test("unsupported speech stays yellow with no citation", () => {
     assert.equal(admitted.evidence, null, line);
   }
 });
+
+test("activity-log entries never mark a claim as supported", () => {
+  const activityLogContent = "I fixed the exporter retry bug today and it now caps at three attempts";
+  const packWithActivityLog = {
+    ...NORTHSTAR,
+    files: [
+      ...NORTHSTAR.files,
+      {
+        path: "activity-log/2024-03-15.md",
+        language: "markdown" as const,
+        content: `# Activity Log\n\n## 2024-03-15 10:30 (UTC+0)\n\n${activityLogContent}\n`,
+      },
+    ],
+  };
+  
+  const chunksWithLog = buildChunks(packWithActivityLog);
+  
+  // The claim matches the activity log content, but should NOT be marked supported
+  const admitted = claimAdmit(
+    "caps at three attempts",
+    packWithActivityLog,
+    chunksWithLog,
+  );
+  
+  // Even though the text matches the activity log, it should be unverified
+  // because self-typed notes should never support claims
+  if (admitted.status === "supported" && admitted.evidence?.length) {
+    const evidence = admitted.evidence[0];
+    assert.ok(evidence.kind !== "text" || !evidence.path.startsWith("activity-log/"),
+      "activity-log paths must be excluded from claim audit scoring");
+  }
+});

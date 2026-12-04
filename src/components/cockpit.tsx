@@ -27,6 +27,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ActivityLogDialog } from "@/components/activity-log-dialog";
+import { useActivityLogSync } from "@/lib/activity-log/use-activity-log-sync";
 import { AnswerFeedback } from "@/components/answer-feedback";
 import { SearchDetailsPanel, SearchDetailsToggle } from "@/components/search-details";
 import { SilenceReason } from "@/components/silence-reason";
@@ -138,6 +139,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const openAudit = useMeetHint((s) => s.openAudit);
   const answerHistory = useMeetHint((s) => s.answerHistory);
   const { ready: vaultReady } = useAccountVaultReady();
+  useActivityLogSync();
   const folderPicker = useFolderPicker();
   const filesRef = useRef<HTMLInputElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);

@@ -7,7 +7,10 @@ import type { RepoFile } from "../repo/types.ts";
 import type { ActivityLogEntry } from "./types.ts";
 import { formatTimestamp } from "./types.ts";
 
-const ACTIVITY_LOG_PREFIX = "activity-log";
+export const ACTIVITY_LOG_PREFIX = "activity-log";
+
+/** Label shown in citations for activity log sources */
+export const ACTIVITY_LOG_LABEL = "Your note";
 
 export function activityLogPath(date: Date): string {
   const year = date.getFullYear();

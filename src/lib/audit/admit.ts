@@ -1,3 +1,4 @@
+import { isActivityLogPath } from "../activity-log/index-bridge.ts";
 import type { SpaceMaterialView } from "../context/material-view.ts";
 import { fileInMaterial } from "../context/material-view.ts";
 import type { FileHit, IndexedChunk, RepoPack } from "../repo/types.ts";
@@ -44,7 +45,10 @@ export function claimAdmit(
   chunks: IndexedChunk[],
   material?: SpaceMaterialView,
 ): ClaimAdmit {
-  const hits = retrieve(utterance, chunks).filter(isFileHit);
+  // Filter out activity-log hits: self-typed notes should never mark a claim 'supported'
+  const hits = retrieve(utterance, chunks)
+    .filter(isFileHit)
+    .filter((hit) => !isActivityLogPath(hit.path));
   const supported: Evidence[] = [];
   for (const hit of hits) {
     const evidence = evidenceFromHit(hit, pack, material);

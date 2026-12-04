@@ -3,17 +3,30 @@ import { MeetHintDatabase } from "../context/storage/indexeddb.ts";
 import { DATABASE_NAME } from "../context/storage/schema.ts";
 import type { ActivityLogEntry } from "./types.ts";
 
+/** Default date window: 30 days of whole days */
+export const ACTIVITY_LOG_WINDOW_DAYS = 30;
+
 export type ActivityLogRepository = {
   put(entry: ActivityLogEntry): Promise<void>;
   get(id: string): Promise<ActivityLogEntry | null>;
   list(): Promise<ActivityLogEntry[]>;
   listRecent(limit?: number): Promise<ActivityLogEntry[]>;
   listSince(since: number): Promise<ActivityLogEntry[]>;
+  /** List entries for a specific space, within the default date window */
+  listForSpace(spaceId: string): Promise<ActivityLogEntry[]>;
+  /** List entries for a specific space since a given timestamp */
+  listForSpaceSince(spaceId: string, since: number): Promise<ActivityLogEntry[]>;
   delete(id: string): Promise<void>;
 };
 
 function newestFirst(rows: ActivityLogEntry[]): ActivityLogEntry[] {
   return [...rows].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function windowStart(days: number): number {
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  return now.getTime() - days * 24 * 60 * 60 * 1000;
 }
 
 export function createDexieActivityLogRepository(dbName = DATABASE_NAME): ActivityLogRepository {
@@ -35,6 +48,15 @@ export function createDexieActivityLogRepository(dbName = DATABASE_NAME): Activi
     async listSince(since) {
       const rows = await db.activityLogs.where("createdAt").aboveOrEqual(since).toArray();
       return newestFirst(rows);
+    },
+    async listForSpace(spaceId) {
+      const since = windowStart(ACTIVITY_LOG_WINDOW_DAYS);
+      const rows = await db.activityLogs.where("spaceId").equals(spaceId).toArray();
+      return newestFirst(rows.filter((row) => row.createdAt >= since));
+    },
+    async listForSpaceSince(spaceId, since) {
+      const rows = await db.activityLogs.where("spaceId").equals(spaceId).toArray();
+      return newestFirst(rows.filter((row) => row.createdAt >= since));
     },
     async delete(id) {
       await db.activityLogs.delete(id);
@@ -62,6 +84,21 @@ export function createMemoryActivityLogRepository(): ActivityLogRepository {
       return newestFirst(
         [...rows.values()]
           .filter((row) => row.createdAt >= since)
+          .map((row) => structuredClone(row)),
+      );
+    },
+    async listForSpace(spaceId) {
+      const since = windowStart(ACTIVITY_LOG_WINDOW_DAYS);
+      return newestFirst(
+        [...rows.values()]
+          .filter((row) => row.spaceId === spaceId && row.createdAt >= since)
+          .map((row) => structuredClone(row)),
+      );
+    },
+    async listForSpaceSince(spaceId, since) {
+      return newestFirst(
+        [...rows.values()]
+          .filter((row) => row.spaceId === spaceId && row.createdAt >= since)
           .map((row) => structuredClone(row)),
       );
     },

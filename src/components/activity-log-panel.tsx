@@ -16,7 +16,7 @@ import {
   requestFolderAccess,
   setFileSyncEnabled,
   supportsFileSystemAccess,
-  syncEntryToFile,
+  syncDayToFile,
 } from "@/lib/activity-log/file-sync";
 import { currentWorkspaceId, defaultWorkspaceId } from "@/lib/auth/workspace";
 
@@ -113,7 +113,8 @@ export function ActivityLogPanel({
   const loadEntries = useCallback(async () => {
     try {
       const repo = getActivityLogRepository();
-      const rows = await repo.listRecent(20);
+      // Scope entries to the active space; listForSpace uses a 30-day rolling window
+      const rows = spaceId ? await repo.listForSpace(spaceId) : await repo.list();
       setEntries(rows);
       onEntriesChange?.(rows);
     } catch {
@@ -122,7 +123,7 @@ export function ActivityLogPanel({
     } finally {
       setLoaded(true);
     }
-  }, [onEntriesChange]);
+  }, [spaceId, onEntriesChange]);
 
   useEffect(() => {
     void loadEntries();
@@ -144,7 +145,7 @@ export function ActivityLogPanel({
 
       // Sync to file if enabled and folder handle available
       if (syncEnabled && hasFolder) {
-        const allEntries = await repo.list();
+        const allEntries = spaceId ? await repo.listForSpace(spaceId) : await repo.list();
         const date = new Date(entry.createdAt);
         const dayEntries = allEntries.filter((e) => {
           const d = new Date(e.createdAt);
@@ -154,7 +155,7 @@ export function ActivityLogPanel({
             d.getDate() === date.getDate()
           );
         });
-        await syncEntryToFile(entry, dayEntries);
+        await syncDayToFile(dayEntries, date);
       }
 
       setContent("");
@@ -177,7 +178,24 @@ export function ActivityLogPanel({
   async function handleDelete(id: string) {
     try {
       const repo = getActivityLogRepository();
+      const entry = await repo.get(id);
       await repo.delete(id);
+      
+      // Sync to file if enabled — rewrite or remove the day file
+      if (entry && syncEnabled && hasFolder) {
+        const date = new Date(entry.createdAt);
+        const allEntries = spaceId ? await repo.listForSpace(spaceId) : await repo.list();
+        const dayEntries = allEntries.filter((e) => {
+          const d = new Date(e.createdAt);
+          return (
+            d.getFullYear() === date.getFullYear() &&
+            d.getMonth() === date.getMonth() &&
+            d.getDate() === date.getDate()
+          );
+        });
+        await syncDayToFile(dayEntries, date);
+      }
+      
       await loadEntries();
     } catch {
       // Deletion failed — the entry stays in the list.

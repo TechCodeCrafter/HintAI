@@ -27,8 +27,27 @@ export function newActivityLogEntry(
   };
 }
 
+/**
+ * Formats a timestamp as local date/time with timezone offset.
+ * Example: "2024-03-15 14:30 (UTC-7)"
+ */
 export function formatTimestamp(timestamp: number): string {
-  return new Date(timestamp).toISOString().slice(0, 16).replace("T", " ");
+  const date = new Date(timestamp);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  
+  const offsetMinutes = date.getTimezoneOffset();
+  const offsetHours = Math.abs(Math.floor(offsetMinutes / 60));
+  const offsetMins = Math.abs(offsetMinutes % 60);
+  const offsetSign = offsetMinutes <= 0 ? "+" : "-";
+  const offset = offsetMins > 0 
+    ? `UTC${offsetSign}${offsetHours}:${String(offsetMins).padStart(2, "0")}`
+    : `UTC${offsetSign}${offsetHours}`;
+  
+  return `${year}-${month}-${day} ${hours}:${minutes} (${offset})`;
 }
 
 export function formatEntryAsMarkdown(entry: ActivityLogEntry): string {
