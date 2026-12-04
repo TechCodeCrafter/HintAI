@@ -391,3 +391,35 @@ test("vocab matching still allows common programming terms", () => {
     "common term 'api' doesn't block even when in vocab",
   );
 });
+
+test("simple comparison questions get Tier 2", () => {
+  const noHits: Hit[] = [];
+  
+  // "X or Y for this?" pattern
+  assert.equal(
+    shouldTryTier2("Postgres or Mongo for this?", noHits),
+    true,
+    "database comparison question should get Tier 2",
+  );
+  
+  // "X vs Y?" pattern
+  assert.equal(
+    shouldTryTier2("Redis vs Memcached?", noHits),
+    true,
+    "cache comparison question should get Tier 2",
+  );
+  
+  // Simple "X or Y?" at start
+  assert.equal(
+    shouldTryTier2("React or Vue?", noHits),
+    true,
+    "framework comparison question should get Tier 2",
+  );
+  
+  // Named entities (non-tech) should still block
+  assert.equal(
+    shouldTryTier2("Acme or Globex for this?", noHits),
+    false,
+    "company name comparison should stay silent (named entity)",
+  );
+});

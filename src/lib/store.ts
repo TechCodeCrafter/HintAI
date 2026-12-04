@@ -870,8 +870,14 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     set(value ? { searchDetailsOn: true } : { searchDetailsOn: false, searchDetails: null });
   },
   setAutoAnswer: (value) => set({ autoAnswer: value }),
-  setAllowTypedReasoning: (value) => set({ allowTypedReasoning: value }),
-  setAllowLiveReasoning: (value) => set({ allowLiveReasoning: value }),
+  setAllowTypedReasoning: (value) => {
+    writeAllowTypedReasoning(value);
+    set({ allowTypedReasoning: value });
+  },
+  setAllowLiveReasoning: (value) => {
+    writeAllowLiveReasoning(value);
+    set({ allowLiveReasoning: value });
+  },
   setSubscription: (tier) => {
     writeSubscription(tier);
     set({
@@ -2694,10 +2700,14 @@ export function hydrateClientPrefs() {
     selectedModelId: readSelectedModelId(),
     extractRemaining: extractRemaining(),
     searchDetailsOn: readSearchDetailsOn(),
+    allowTypedReasoning: readAllowTypedReasoning(),
+    allowLiveReasoning: readAllowLiveReasoning(),
   });
 }
 
 const SEARCH_DETAILS_KEY = "meethint.searchDetails";
+const TYPED_REASONING_KEY = "meethint.allowTypedReasoning";
+const LIVE_REASONING_KEY = "meethint.allowLiveReasoning";
 
 /** The panel stays as it was left, so a reload mid-meeting does not close it. */
 function readSearchDetailsOn(): boolean {
@@ -2713,6 +2723,45 @@ function writeSearchDetailsOn(value: boolean): void {
     if (typeof localStorage === "undefined") return;
     if (value) localStorage.setItem(SEARCH_DETAILS_KEY, "on");
     else localStorage.removeItem(SEARCH_DETAILS_KEY);
+  } catch {
+    /* private mode or storage disabled: the toggle still works for this tab */
+  }
+}
+
+/** Reasoning toggles persist so the user's preference survives reload. */
+function readAllowTypedReasoning(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return true; // default ON
+    const stored = localStorage.getItem(TYPED_REASONING_KEY);
+    return stored === null ? true : stored === "on"; // default ON if not set
+  } catch {
+    return true;
+  }
+}
+
+function writeAllowTypedReasoning(value: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(TYPED_REASONING_KEY, value ? "on" : "off");
+  } catch {
+    /* private mode or storage disabled: the toggle still works for this tab */
+  }
+}
+
+function readAllowLiveReasoning(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false; // default OFF
+    return localStorage.getItem(LIVE_REASONING_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function writeAllowLiveReasoning(value: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (value) localStorage.setItem(LIVE_REASONING_KEY, "on");
+    else localStorage.removeItem(LIVE_REASONING_KEY);
   } catch {
     /* private mode or storage disabled: the toggle still works for this tab */
   }
