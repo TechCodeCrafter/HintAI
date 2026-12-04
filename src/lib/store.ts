@@ -2416,6 +2416,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
             retrieveMs: threadMs,
             indexedChunks: state.chunks.length,
             localOnly: "thread",
+            vocab: state.vocab,
           });
           return { ...answered, hydrated: context, threadMs };
         },
@@ -2521,6 +2522,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
           localOnly: modelQuotaSpent ? "quota" : undefined,
           intent,
           allowReasoning,
+          vocab: state.vocab,
         });
       } catch (error) {
         searchFailed(error);

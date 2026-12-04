@@ -4,12 +4,6 @@ import { getDefaultModel, getModelById, type ProviderKeys } from "@/lib/ai/model
 import { authMiddleware } from "../auth/middleware.ts";
 import { llmDebug } from "../debug.ts";
 import type { Hit } from "../repo/types.ts";
-import { enforceSynthesisRateLimit } from "./synthesis-rate-limit.server.ts";
-import {
-  redactSynthesisForLog,
-  requireSynthesisUserId,
-  validateSynthesisPayload,
-} from "./synthesis-guard.server.ts";
 import { completeSynthesisDirect, type SpeakPolicy, normalizePolicy, type SynthesisDirectInput } from "./synthesis-client.ts";
 
 type Payload = {
@@ -72,9 +66,9 @@ export function speakInput(input: SpeakInput): {
   policy: SpeakPolicy;
   keys?: ProviderKeys;
 } {
-  llmDebug("[validator] synthesis input:", redactSynthesisForLog(unwrapFnInput(input) as SynthesisDirectInput));
   const inner = unwrapFnInput(input);
   const policy = inner.policy;
+  llmDebug("[validator] synthesis policy:", policy, "→", normalizePolicy(policy));
   return {
     query: typeof inner.query === "string" ? inner.query : "",
     prompt: typeof inner.prompt === "string" ? inner.prompt : "",
@@ -93,6 +87,8 @@ export const completeSynthesis = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: SpeakInput) => speakInput(input))
   .handler(async ({ data, context }) => {
+    const { requireSynthesisUserId, validateSynthesisPayload } = await import("./synthesis-guard.server.ts");
+    const { enforceSynthesisRateLimit } = await import("./synthesis-rate-limit.server.ts");
     const userId = requireSynthesisUserId(context.userId);
     validateSynthesisPayload(data);
     await enforceSynthesisRateLimit(userId);

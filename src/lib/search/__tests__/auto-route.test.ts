@@ -10,11 +10,12 @@ import { isFileHit } from "../../repo/types.ts";
 import { FAST_PATH_MIN_SCORE } from "../answer-fast-path.ts";
 import { routeSearchAnswer } from "../answer-route.ts";
 import { SILENCE } from "../silence.ts";
-import { buildChunks, retrieve } from "../retrieve.ts";
+import { buildChunks, packVocabulary, retrieve } from "../retrieve.ts";
 
 const fixtureRoot = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 
 const chunks = buildChunks(NORTHSTAR);
+const vocab = packVocabulary(chunks);
 const retryHits = retrieve("Why does that retry three times?", chunks).filter(isFileHit);
 const cardHits = retrieve("Do we store card numbers in the export?", chunks);
 
@@ -581,4 +582,50 @@ test("reasoned answers are excluded from saidWithCitation (Claim Audit input)", 
     false,
     "reasoned answers must be excluded from saidWithCitation (Claim Audit never sees them as cited)",
   );
+});
+
+test("vocab guard blocks Tier 2 for questions mentioning pack entities", async () => {
+  // "northstar" is in the NORTHSTAR pack vocabulary
+  assert.ok(vocab.has("northstar"), "northstar should be in vocab for this test");
+  
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("Should we tell Northstar about the outage?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    vocab,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "You should definitely communicate proactively with stakeholders." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called when query mentions pack vocab entity");
+  assert.equal(routed.tier, "silent", "should stay silent to preserve cite-or-silence");
+  assert.equal(routed.card.say, null, "should not speak");
+});
+
+test("vocab guard allows Tier 2 for general questions without pack entities", async () => {
+  // "microservices" is NOT in the NORTHSTAR pack vocabulary
+  assert.equal(vocab.has("microservices"), false, "microservices should not be in vocab for this test");
+  
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("Should we use microservices?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    vocab,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "It depends on your team size and deployment complexity." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  
+  assert.ok(reasoningCalled, "reasoning should be called for general questions");
+  assert.equal(routed.tier, "reasoned", "should be a reasoned answer");
+  assert.ok(routed.card.say, "should speak");
 });
