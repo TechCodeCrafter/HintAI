@@ -70,6 +70,7 @@ import { VerifiedCitations } from "@/components/verified-citations";
 import { ConsideredSources } from "@/components/considered-sources";
 import { stillLoaded } from "@/lib/search/considered";
 import { citedLineRange, isDocumentCitation, isFileCitation } from "@/lib/search/cite";
+import { hashText } from "@/lib/search/evidence";
 import type { Citation, ConsideredFile, ConsideredSource } from "@/lib/repo/types";
 import { questionChips } from "@/lib/search/local-card";
 import { cleanCaption } from "@/lib/search/question";
@@ -1948,6 +1949,11 @@ function CardPane({
   const [sayOpen, setSayOpen] = useState(true);
   const loadedPaths = useMemo(() => new Set(pack.files.map((file) => file.path)), [pack.files]);
   const loadedSourceIds = useMemo(() => new Set(sources.map((source) => source.sourceId)), [sources]);
+  // Current content hashes for citation staleness detection
+  const currentHashes = useMemo(
+    () => new Map(pack.files.map((file) => [file.path, hashText(file.content)])),
+    [pack.files],
+  );
   // The inline excerpt can only be shown for evidence that is in a file.
   const citedFile = card?.citations.find(isFileCitation);
   const cited = pack.files.find((f) => f.path === citedFile?.path);
@@ -1978,6 +1984,8 @@ function CardPane({
         explained={isExplainedAnswer(card.answerMode)}
         // While the space is still loading, "not loaded" would be a guess.
         loadedPaths={searchReady ? loadedPaths : undefined}
+        // Current file hashes for citation staleness detection
+        currentHashes={searchReady ? currentHashes : undefined}
         onOpenCited={onOpenCited}
       />
     ) : null;

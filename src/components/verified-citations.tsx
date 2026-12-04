@@ -1,12 +1,30 @@
-import { Check } from "lucide-react";
-import type { Citation } from "@/lib/repo/types";
-import { citationChipText, citationText, citedPath, isDocumentCitation } from "@/lib/search/cite";
+import { AlertTriangle, Check } from "lucide-react";
+import type { Citation, FileCitation } from "@/lib/repo/types";
+import { citationChipText, citationText, citedPath, isDocumentCitation, isFileCitation } from "@/lib/search/cite";
+
+/**
+ * Check if a file citation is stale (the underlying file has changed since
+ * the citation was created). Uses contentHash comparison.
+ */
+function isCitationStale(
+  cite: Citation,
+  currentHashes?: ReadonlyMap<string, string>,
+): boolean {
+  if (!currentHashes) return false;
+  if (!isFileCitation(cite)) return false;
+  const fileCite = cite as FileCitation;
+  if (!fileCite.contentHash) return false;
+  const currentHash = currentHashes.get(fileCite.path);
+  if (!currentHash) return false;
+  return currentHash !== fileCite.contentHash;
+}
 
 export function VerifiedCitations({
   citations,
   overlay = false,
   explained = false,
   loadedPaths,
+  currentHashes,
   onOpenCited,
 }: {
   citations: Citation[];
@@ -23,6 +41,12 @@ export function VerifiedCitations({
    * screen but is neither clickable nor labelled Verified.
    */
   loadedPaths?: ReadonlySet<string>;
+  /**
+   * Current content hashes for loaded files, by path. When provided, citations
+   * whose contentHash differs from the current hash show "File changed" instead
+   * of "Verified". The citation keeps its original coordinates (never shifts).
+   */
+  currentHashes?: ReadonlyMap<string, string>;
   onOpenCited: (cite: Citation) => void;
 }) {
   if (citations.length === 0) return null;
@@ -31,10 +55,27 @@ export function VerifiedCitations({
       {citations.map((c) => {
         const filePath = citedPath(c);
         const loaded = !filePath || !loadedPaths || loadedPaths.has(filePath);
+        const stale = isCitationStale(c, currentHashes);
         const opensFile = Boolean(filePath) && loaded;
         const opensPdf = isDocumentCitation(c) && !overlay;
         const opens = opensFile || opensPdf;
         const chip = citationChipText(c);
+        
+        // Determine status text and styling
+        let status: string;
+        let statusIcon: React.ReactNode = null;
+        if (!loaded) {
+          status = "Not loaded now";
+        } else if (stale) {
+          status = "File changed";
+          statusIcon = <AlertTriangle className="size-3.5 shrink-0 text-warn" aria-hidden="true" />;
+        } else if (explained) {
+          status = "Explained";
+        } else {
+          status = "Verified";
+          statusIcon = <Check className="size-3.5 shrink-0 text-ok" aria-hidden="true" />;
+        }
+        
         return (
           <li key={c.evidenceId ?? citationText(c)} className="min-w-0 cite-fade" data-testid="card-citation">
             <button
@@ -44,11 +85,12 @@ export function VerifiedCitations({
               className="cite-chip"
               data-source-id={"sourceId" in c ? c.sourceId : undefined}
               data-loaded={loaded ? undefined : "false"}
-              title={opens ? `Open ${citationText(c)}` : undefined}
+              data-stale={stale ? "true" : undefined}
+              title={stale ? `${citationText(c)} (file has changed since this answer)` : opens ? `Open ${citationText(c)}` : undefined}
             >
-              {loaded && !explained ? <Check className="size-3.5 shrink-0 text-ok" aria-hidden="true" /> : null}
+              {statusIcon}
               <span className="cite-status" data-testid="cite-status">
-                {!loaded ? "Not loaded now" : explained ? "Explained" : "Verified"}
+                {status}
               </span>
               <span className="break-all font-mono text-[12px] text-fg">{chip}</span>
               {c.label ? <span className="text-[12px] text-muted">{c.label}</span> : null}
