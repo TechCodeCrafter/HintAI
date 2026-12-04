@@ -1,10 +1,15 @@
 /**
  * File System Access API integration for activity log.
  * Writes activity log entries as markdown files to a local folder.
+ * 
+ * Uses __meethint_notes__/ subdirectory to match the synthetic path prefix.
+ * This ensures that if the user picks a folder inside a loaded pack,
+ * notes are recognized and excluded (not indexed as ordinary repo files).
  */
 import { readAccountStorage, writeAccountStorage } from "../auth/account-boundary.ts";
 import type { ActivityLogEntry } from "./types.ts";
-import { activityLogPath, dayLogContent } from "./index-bridge.ts";
+import { ACTIVITY_LOG_PREFIX, dayLogContent } from "./index-bridge.ts";
+import { formatLocalDate } from "./types.ts";
 
 const SYNC_ENABLED_KEY = "meethint.activityLog.syncEnabled";
 const FOLDER_HANDLE_KEY = "meethint.activityLog.folderHandle";
@@ -66,17 +71,18 @@ export function getFolderHandle(): FileSystemDirectoryHandle | null {
   return cachedFolderHandle;
 }
 
+/**
+ * Ensure the __meethint_notes__ directory exists in the user's folder.
+ * Uses the same prefix as the synthetic pack path so the loader can recognize it.
+ */
 async function ensureActivityLogDir(
   root: FileSystemDirectoryHandle,
 ): Promise<FileSystemDirectoryHandle> {
-  return root.getDirectoryHandle("activity-log", { create: true });
+  return root.getDirectoryHandle(ACTIVITY_LOG_PREFIX, { create: true });
 }
 
 function dateFileName(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}.md`;
+  return `${formatLocalDate(date)}.md`;
 }
 
 /**

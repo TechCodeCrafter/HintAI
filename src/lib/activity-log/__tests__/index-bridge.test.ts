@@ -12,9 +12,13 @@ import {
   ACTIVITY_LOG_PREFIX,
 } from "../index-bridge.ts";
 import { newActivityLogEntry } from "../types.ts";
-import type { RepoFile } from "../../repo/types.ts";
+import type { RepoFile, RepoPack } from "../../repo/types.ts";
 import { citationChipText } from "../../search/cite.ts";
 import type { FileCitation } from "../../repo/types.ts";
+import { shouldSkipDirectory, pathSkipReason } from "../../repo/folder.ts";
+import { buildChunks, retrieve } from "../../search/retrieve.ts";
+import { verifyClaim, textEvidence, hashText } from "../../search/evidence.ts";
+import { createEvidenceSpan } from "../../search/evidence-span.ts";
 
 test("ACTIVITY_LOG_PREFIX uses reserved synthetic path", () => {
   assert.equal(ACTIVITY_LOG_PREFIX, "__meethint_notes__");
@@ -335,4 +339,111 @@ test("filterOutActivityLogChunks keeps real activity-log folder paths", () => {
 
   assert.equal(filtered.length, 1);
   assert.equal(filtered[0].path, "activity-log/team-notes.md");
+});
+
+test("__meethint_notes__ is skipped by folder loader", () => {
+  assert.ok(shouldSkipDirectory("__meethint_notes__"), "root __meethint_notes__ should be skipped");
+  assert.ok(shouldSkipDirectory("src/__meethint_notes__"), "nested __meethint_notes__ should be skipped");
+  assert.ok(!shouldSkipDirectory("activity-log"), "activity-log folder should NOT be skipped");
+  assert.ok(!shouldSkipDirectory("src/notes"), "other folders should NOT be skipped");
+});
+
+test("real query through retrieve+verify cites note content verbatim", () => {
+  const noteContent = "The backend deploys to us-east-1 every Tuesday at 3pm";
+  const entry = newActivityLogEntry(noteContent);
+  const files = entriesToPackFiles([entry]);
+  
+  const pack: RepoPack = {
+    id: "test-notes",
+    name: "Test",
+    description: "Test",
+    files,
+    commits: [],
+  };
+  
+  const chunks = buildChunks(pack);
+  assert.ok(chunks.length > 0, "chunks should be built from notes");
+  
+  const hits = retrieve("When does the backend deploy?", chunks);
+  assert.ok(hits.length > 0, "retrieve should find the note");
+  
+  const hit = hits[0];
+  assert.ok(hit && "text" in hit, "hit should have text");
+  assert.ok(hit.path.startsWith(ACTIVITY_LOG_PREFIX), "hit should be from activity log");
+  
+  const evidence = createEvidenceSpan({
+    path: hit.path,
+    content: files[0].content,
+    start: files[0].content.indexOf(noteContent),
+    end: files[0].content.indexOf(noteContent) + noteContent.length,
+    contentHash: hashText(files[0].content),
+    normalizedText: noteContent,
+  });
+  
+  assert.ok(evidence, "evidence span should be created");
+  const check = verifyClaim("The backend deploys to us-east-1 every Tuesday at 3pm", [evidence]);
+  assert.ok(check.ok, "exact note content must pass verifyClaim");
+  assert.ok(check.checked > 0, "claim must be checked against evidence");
+});
+
+test("toggle OFF (filterOutActivityLogChunks) yields silence for notes-only pack", () => {
+  const noteContent = "Authentication uses OAuth 2.0 with PKCE flow";
+  const entry = newActivityLogEntry(noteContent);
+  const files = entriesToPackFiles([entry]);
+  
+  const pack: RepoPack = {
+    id: "test-notes-only",
+    name: "Test",
+    description: "Test",
+    files,
+    commits: [],
+  };
+  
+  const allChunks = buildChunks(pack);
+  assert.ok(allChunks.length > 0, "chunks should exist before filtering");
+  
+  const filteredChunks = filterOutActivityLogChunks(allChunks);
+  assert.equal(filteredChunks.length, 0, "all chunks should be filtered when toggle OFF");
+  
+  const hits = retrieve("What authentication flow do we use?", filteredChunks);
+  assert.equal(hits.length, 0, "no hits when chunks are filtered (toggle OFF)");
+});
+
+test("disk-synced notes in pack are excluded from Claim Audit and respect toggle OFF", () => {
+  const noteContent = "Project deadline is March 15th";
+  const realCodeContent = "export const deadline = '2024-03-15'";
+  
+  const pack: RepoPack = {
+    id: "mixed-with-disk-synced-notes",
+    name: "Test",
+    description: "Test",
+    files: [
+      {
+        path: `${ACTIVITY_LOG_PREFIX}/2024-03-15.md`,
+        language: "markdown" as const,
+        content: `# Activity Log — 2024-03-15\n\n## 2024-03-15 10:30 (UTC+00:00)\n\n${noteContent}\n`,
+      },
+      {
+        path: "src/config.ts",
+        language: "ts" as const,
+        content: realCodeContent,
+      },
+    ],
+    commits: [],
+  };
+  
+  const allChunks = buildChunks(pack);
+  
+  const noteChunks = allChunks.filter((c) => isActivityLogPath(c.path));
+  const codeChunks = allChunks.filter((c) => !isActivityLogPath(c.path));
+  assert.ok(noteChunks.length > 0, "note chunks should exist");
+  assert.ok(codeChunks.length > 0, "code chunks should exist");
+  
+  const eligibleChunks = filterOutActivityLogChunks(allChunks);
+  assert.equal(eligibleChunks.length, codeChunks.length, "only code chunks after filtering");
+  assert.ok(eligibleChunks.every((c) => !isActivityLogPath(c.path)), "no note paths in eligible chunks");
+  
+  const noteHits = retrieve("What is the project deadline?", eligibleChunks);
+  const matchesNote = noteHits.some((h) => "path" in h && isActivityLogPath(h.path));
+  assert.ok(!matchesNote, "disk-synced notes must not appear in filtered retrieval");
 });

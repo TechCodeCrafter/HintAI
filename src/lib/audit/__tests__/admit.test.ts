@@ -107,3 +107,16 @@ test("activity-log entries excluded before retrieval so they cannot crowd out re
   assert.ok(!evidence.path.startsWith("__meethint_notes__/"),
     "evidence must not come from activity log");
 });
+
+test("admitHeardClaim flow in store.ts uses claimAdmit", () => {
+  const storeSource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../store.ts"), "utf8");
+  
+  assert.match(storeSource, /import.*claimAdmit.*from.*audit\/admit/,
+    "store must import claimAdmit");
+  assert.match(storeSource, /claimAdmit\(/,
+    "store must call claimAdmit");
+  
+  const admitImplementation = storeSource.slice(storeSource.indexOf("admitHeardClaim: async"));
+  assert.match(admitImplementation.slice(0, 2000), /claimAdmit\(/,
+    "admitHeardClaim implementation must call claimAdmit");
+});
