@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  Calendar,
   Check,
   ChevronDown,
   ClipboardList,
@@ -25,6 +26,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
+import { ActivityLogDialog } from "@/components/activity-log-dialog";
 import { AnswerFeedback } from "@/components/answer-feedback";
 import { SearchDetailsPanel, SearchDetailsToggle } from "@/components/search-details";
 import { SilenceReason } from "@/components/silence-reason";
@@ -146,6 +148,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const [looked, setLooked] = useState<ConsideredFile | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
+  const [activityLogOpen, setActivityLogOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<MobilePane>("room");
   const [adding, setAdding] = useState(false);
   // Until boot finishes, the store may still hold the demo pack or the last
@@ -533,6 +536,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
               onReview={playing ? stopMeeting : playMeeting}
               onAudit={() => void openAudit()}
               onKeys={() => setKeysOpen(true)}
+              onActivityLog={() => setActivityLogOpen(true)}
             />
           </div>
           <FolderPickerFields
@@ -736,6 +740,11 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
         open={upgradeFeature !== null}
         feature={upgradeFeature}
         onClose={clearUpgrade}
+      />
+      <ActivityLogDialog
+        open={activityLogOpen}
+        onClose={() => setActivityLogOpen(false)}
+        spaceId={activeSpaceId ?? undefined}
       />
     </div>
   );
@@ -1106,6 +1115,7 @@ function UtilityMenu({
   onReview,
   onAudit,
   onKeys,
+  onActivityLog,
 }: {
   className?: string;
   overlay: boolean;
@@ -1115,6 +1125,7 @@ function UtilityMenu({
   onReview: () => void;
   onAudit: () => void;
   onKeys: () => void;
+  onActivityLog: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1209,6 +1220,19 @@ function UtilityMenu({
           >
             <ClipboardList className="size-3.5 shrink-0" />
             Audit this meeting
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="context-option"
+            data-testid="activity-log-open"
+            onClick={() => {
+              setOpen(false);
+              onActivityLog();
+            }}
+          >
+            <Calendar className="size-3.5 shrink-0" />
+            Activity log
           </button>
           <button
             type="button"
