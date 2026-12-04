@@ -19,6 +19,7 @@ import {
   syncDayToFile,
 } from "@/lib/activity-log/file-sync";
 import { currentWorkspaceId, defaultWorkspaceId } from "@/lib/auth/workspace";
+import { useMeetHint } from "@/lib/store";
 
 const PLACEHOLDER = "What did you work on? Write notes here and save them for your standup...";
 
@@ -109,6 +110,8 @@ export function ActivityLogPanel({
   const [syncEnabled, setSyncEnabled] = useState(isFileSyncEnabled);
   const [hasFolder, setHasFolder] = useState(hasFolderHandle);
   const showFileSync = supportsFileSystemAccess();
+  const includeNotesInSearch = useMeetHint((s) => s.includeNotesInSearch);
+  const setIncludeNotesInSearch = useMeetHint((s) => s.setIncludeNotesInSearch);
 
   const loadEntries = useCallback(async () => {
     try {
@@ -243,6 +246,26 @@ export function ActivityLogPanel({
           </Button>
           <span className="text-xs text-muted">⌘+Enter to save</span>
         </div>
+      </div>
+
+      <div className="space-y-2 border-t border-line pt-3">
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-2 text-xs text-muted">
+            <input
+              type="checkbox"
+              checked={includeNotesInSearch}
+              onChange={(e) => void setIncludeNotesInSearch(e.target.checked)}
+              className="size-3.5 rounded border-line"
+              data-testid="include-notes-in-search"
+            />
+            Use my notes in search
+          </label>
+        </div>
+        <p className="text-xs text-muted">
+          {includeNotesInSearch
+            ? "Your notes appear in search results when relevant."
+            : "Notes are hidden from search results."}
+        </p>
       </div>
 
       {showFileSync ? (

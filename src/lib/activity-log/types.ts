@@ -28,20 +28,58 @@ export function newActivityLogEntry(
 }
 
 /**
- * Formats a timestamp as UTC date/time in a fixed, locale-independent format.
- * Example: "2024-03-15T14:30Z"
+ * Formats a timezone offset as a string like "UTC-05:00" or "UTC+05:30".
+ * getTimezoneOffset returns minutes BEHIND UTC (positive = behind, negative = ahead).
+ */
+export function formatTimezoneOffset(date: Date): string {
+  const offsetMinutes = date.getTimezoneOffset();
+  const absOffset = Math.abs(offsetMinutes);
+  const offsetHours = Math.floor(absOffset / 60);
+  const offsetMins = absOffset % 60;
+  const sign = offsetMinutes <= 0 ? "+" : "-";
+  return `UTC${sign}${String(offsetHours).padStart(2, "0")}:${String(offsetMins).padStart(2, "0")}`;
+}
+
+/**
+ * Formats a timestamp as local date/time with UTC offset.
+ * Example: "2024-03-15 20:30 (UTC-05:00)"
  * 
- * Uses ISO 8601 format without seconds for consistency across machines.
- * This ensures byte-identical files between in-memory and disk-synced versions.
+ * Uses LOCAL time for consistency between pack files and disk-synced files.
+ * Both share the same date boundaries (local midnight to local midnight).
  */
 export function formatTimestamp(timestamp: number): string {
   const date = new Date(timestamp);
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  const hours = String(date.getUTCHours()).padStart(2, "0");
-  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
-  return `${year}-${month}-${day}T${hours}:${minutes}Z`;
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  const tz = formatTimezoneOffset(date);
+  return `${year}-${month}-${day} ${hours}:${minutes} (${tz})`;
+}
+
+/**
+ * Formats a date as YYYY-MM-DD using LOCAL time (not UTC).
+ * This is used for file names to ensure pack and disk files use the same date boundary.
+ */
+export function formatLocalDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Checks if two timestamps fall on the same LOCAL calendar day.
+ */
+export function isSameLocalDay(a: number, b: number): boolean {
+  const dateA = new Date(a);
+  const dateB = new Date(b);
+  return (
+    dateA.getFullYear() === dateB.getFullYear() &&
+    dateA.getMonth() === dateB.getMonth() &&
+    dateA.getDate() === dateB.getDate()
+  );
 }
 
 export function formatEntryAsMarkdown(entry: ActivityLogEntry): string {

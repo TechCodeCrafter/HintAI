@@ -7,7 +7,7 @@
  */
 import type { RepoFile } from "../repo/types.ts";
 import type { ActivityLogEntry } from "./types.ts";
-import { formatTimestamp } from "./types.ts";
+import { formatTimestamp, formatLocalDate, isSameLocalDay } from "./types.ts";
 
 /**
  * Reserved synthetic prefix for activity log files.
@@ -18,26 +18,24 @@ export const ACTIVITY_LOG_PREFIX = "__meethint_notes__";
 /** Label shown in citations for activity log sources */
 export const ACTIVITY_LOG_LABEL = "Your note";
 
+/**
+ * Returns the file path for activity log entries on a given LOCAL date.
+ * Uses LOCAL time (not UTC) so pack files and disk files share the same date boundary.
+ */
 export function activityLogPath(date: Date): string {
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  return `${ACTIVITY_LOG_PREFIX}/${year}-${month}-${day}.md`;
+  return `${ACTIVITY_LOG_PREFIX}/${formatLocalDate(date)}.md`;
+}
+
+/**
+ * Returns the file name (without prefix) for a given LOCAL date.
+ * Used by file-sync to match pack file names.
+ */
+export function activityLogFileName(date: Date): string {
+  return `${formatLocalDate(date)}.md`;
 }
 
 export function isActivityLogPath(path: string): boolean {
   return path.startsWith(`${ACTIVITY_LOG_PREFIX}/`) && path.endsWith(".md");
-}
-
-/**
- * Formats a date as a fixed, locale-independent header string.
- * Example: "2024-03-15"
- */
-function formatDateHeader(date: Date): string {
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
 
 function formatEntryContent(entry: ActivityLogEntry): string {
@@ -46,8 +44,10 @@ function formatEntryContent(entry: ActivityLogEntry): string {
 }
 
 /**
- * Groups entries by date and formats them as markdown documents.
+ * Groups entries by LOCAL date and formats them as markdown documents.
  * Returns RepoFile objects ready to be merged into the pack.
+ * 
+ * Uses LOCAL time boundaries so pack files and disk files are byte-identical.
  */
 export function entriesToPackFiles(entries: ActivityLogEntry[]): RepoFile[] {
   if (entries.length === 0) return [];
@@ -67,7 +67,7 @@ export function entriesToPackFiles(entries: ActivityLogEntry[]): RepoFile[] {
   for (const [path, dayEntries] of byDate) {
     const sorted = [...dayEntries].sort((a, b) => a.createdAt - b.createdAt);
     const date = new Date(sorted[0].createdAt);
-    const header = `# Activity Log — ${formatDateHeader(date)}\n\n`;
+    const header = `# Activity Log — ${formatLocalDate(date)}\n\n`;
 
     const content = header + sorted.map(formatEntryContent).join("\n");
 
@@ -101,23 +101,17 @@ export function entryToMarkdown(entry: ActivityLogEntry): string {
 }
 
 /**
- * Gets the full markdown content for a date, suitable for writing to disk.
+ * Gets the full markdown content for a LOCAL date, suitable for writing to disk.
+ * Uses the same LOCAL date boundaries as pack files for byte-identical content.
  */
 export function dayLogContent(entries: ActivityLogEntry[], date: Date): string {
   const sorted = [...entries]
-    .filter((e) => {
-      const entryDate = new Date(e.createdAt);
-      return (
-        entryDate.getUTCFullYear() === date.getUTCFullYear() &&
-        entryDate.getUTCMonth() === date.getUTCMonth() &&
-        entryDate.getUTCDate() === date.getUTCDate()
-      );
-    })
+    .filter((e) => isSameLocalDay(e.createdAt, date.getTime()))
     .sort((a, b) => a.createdAt - b.createdAt);
 
   if (sorted.length === 0) return "";
 
-  const header = `# Activity Log — ${formatDateHeader(date)}\n\n`;
+  const header = `# Activity Log — ${formatLocalDate(date)}\n\n`;
 
   return header + sorted.map(formatEntryContent).join("\n");
 }

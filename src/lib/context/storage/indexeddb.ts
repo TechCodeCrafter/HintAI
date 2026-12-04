@@ -42,7 +42,7 @@ import {
 } from "./schema.ts";
 import { upsertRepoBundle } from "../repo-bundle.ts";
 import { displayNameFromPath, legacyRepoIdentity } from "../source-identity.ts";
-import type { SpaceRecord } from "../space-types.ts";
+import type { SpaceRecord, SpaceSettings } from "../space-types.ts";
 import { SPACE_SCHEMA_VERSION } from "../space-types.ts";
 import { CONTEXT_SCHEMA_VERSION } from "../types.ts";
 
@@ -470,6 +470,23 @@ export function createIndexedDbRepository(dbName = DATABASE_NAME): ContextReposi
       assertWorkspaceMatch(record.workspaceId, "createSpace");
       await db.spaces.add(record);
       return record;
+    },
+
+    async patchSpaceSettings(spaceId: string, settings: Partial<SpaceSettings>) {
+      const existing = await db.spaces.get(spaceId);
+      if (!existing) throw new Error(`Space ${spaceId} not found`);
+      const normalizedExisting = normalizeSpace(existing);
+      const merged: Partial<SpaceSettings> = {
+        ...normalizedExisting.settings,
+        ...settings,
+      };
+      const next: SpaceRecord = {
+        ...normalizedExisting,
+        settings: merged,
+        updatedAt: Date.now(),
+      };
+      await db.spaces.put(next);
+      return next;
     },
 
     async createContext(input) {

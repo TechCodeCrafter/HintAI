@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   activityLogPath,
+  activityLogFileName,
   isActivityLogPath,
   entriesToPackFiles,
   mergeActivityLogIntoFiles,
   filterOutActivityLogChunks,
+  dayLogContent,
   ACTIVITY_LOG_LABEL,
   ACTIVITY_LOG_PREFIX,
 } from "../index-bridge.ts";
@@ -258,8 +260,8 @@ test("Search citation into __meethint_notes__/ matches in-memory note text word-
   assert.ok(contentLineIndex >= 0, "note content must appear word-for-word in pack file");
 });
 
-test("disk-synced file is byte-identical to in-memory version (locale-independent)", () => {
-  const now = Date.UTC(2024, 2, 15, 10, 30, 0);
+test("disk-synced file is byte-identical to in-memory version", () => {
+  const now = new Date(2024, 2, 15, 20, 30).getTime();
   const entry = { ...newActivityLogEntry("Test note"), createdAt: now };
   const files = entriesToPackFiles([entry]);
 
@@ -270,8 +272,36 @@ test("disk-synced file is byte-identical to in-memory version (locale-independen
 
   assert.equal(content1, content2, "content must be byte-identical across calls");
 
-  assert.ok(content1.includes("2024-03-15T10:30Z"), "timestamp must be fixed UTC format");
-  assert.ok(content1.includes("# Activity Log — 2024-03-15"), "header must use fixed format");
+  assert.ok(content1.includes("2024-03-15 20:30"), "timestamp must include local time");
+  assert.ok(content1.includes("(UTC"), "timestamp must include UTC offset");
+  assert.ok(content1.includes("# Activity Log — 2024-03-15"), "header must use local date");
+});
+
+test("pack path uses LOCAL date (not UTC)", () => {
+  const evening = new Date(2024, 2, 15, 20, 0).getTime();
+  const entry = { ...newActivityLogEntry("Evening note"), createdAt: evening };
+  const files = entriesToPackFiles([entry]);
+
+  assert.equal(files[0].path, "__meethint_notes__/2024-03-15.md");
+});
+
+test("pack file name matches disk file name (activityLogFileName)", () => {
+  const date = new Date(2024, 2, 15, 20, 0);
+  const packPath = activityLogPath(date);
+  const diskFileName = activityLogFileName(date);
+
+  assert.ok(packPath.endsWith(diskFileName), "pack path must end with disk file name");
+  assert.equal(packPath, `${ACTIVITY_LOG_PREFIX}/${diskFileName}`);
+});
+
+test("pack content equals dayLogContent for same entries and date", () => {
+  const evening = new Date(2024, 2, 15, 20, 0);
+  const entry = { ...newActivityLogEntry("Evening note"), createdAt: evening.getTime() };
+  
+  const packFiles = entriesToPackFiles([entry]);
+  const diskContent = dayLogContent([entry], evening);
+
+  assert.equal(packFiles[0].content, diskContent, "pack and disk content must be byte-identical");
 });
 
 test("filterOutActivityLogChunks removes only activity log chunks", () => {

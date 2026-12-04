@@ -1,6 +1,11 @@
 import { create } from "zustand";
 import "@/lib/e2e-hooks";
-import { entriesToPackFiles, mergeActivityLogIntoFiles, filterOutActivityLogChunks } from "@/lib/activity-log/index-bridge";
+import {
+  entriesToPackFiles,
+  mergeActivityLogIntoFiles,
+  filterOutActivityLogChunks,
+  isActivityLogPath,
+} from "@/lib/activity-log/index-bridge";
 import type { ActivityLogEntry } from "@/lib/activity-log/types";
 import { bindAccountId, LOCAL_DEV_ACCOUNT_ID } from "@/lib/auth/account-boundary";
 import { authEnabled } from "@/lib/auth/client";
@@ -8,6 +13,7 @@ import type { ContextRecord, ContextRuntimeStatus, StoredSource } from "@/lib/co
 import { isPdfSource } from "@/lib/context/types";
 import { indexSpace } from "@/lib/context/space-index";
 import type { SpaceRecord } from "@/lib/context/space-types.ts";
+import { getSpaceSettings } from "@/lib/context/space-types.ts";
 import {
   authorizedSourceIdsFrom,
   assertSpaceWorkspace,
@@ -381,7 +387,7 @@ type MeetHintState = {
   mirrorCard: (card: Card | null) => void;
   setSearchDetailsOn: (value: boolean) => void;
   setAutoAnswer: (value: boolean) => void;
-  setIncludeNotesInSearch: (value: boolean) => void;
+  setIncludeNotesInSearch: (value: boolean) => Promise<void>;
   setSubscription: (tier: SubscriptionTier) => void;
   setSelectedModelId: (id: string) => void;
   requestUpgrade: (feature: string) => void;
@@ -743,6 +749,7 @@ function patchFromSpaceRuntime(
   | "vocab"
   | "openFile"
   | "indexActivity"
+  | "includeNotesInSearch"
 > &
   Partial<Pick<MeetHintState, "loadSkipped" | "recency">> {
   // Every index pass that reaches the screen goes through here, so this is
@@ -751,6 +758,7 @@ function patchFromSpaceRuntime(
   if (runtime.summary) reportIndexSummary(space.name, runtime.summary, notLoaded);
   // Putting new chunks in the store is what starts the warm-up for them (the
   // word index, the vectors, the embedding model): see `startSearchWarm`.
+  const settings = getSpaceSettings(space);
   return {
     indexActivity: null,
     activeSpaceId: space.id,
@@ -762,6 +770,7 @@ function patchFromSpaceRuntime(
     chunks: runtime.chunks,
     vocab: runtime.vocab,
     openFile: runtime.openFile,
+    includeNotesInSearch: settings.includeNotesInSearch,
     ...(runtime.notLoaded ? { loadSkipped: { spaceId: space.id, files: runtime.notLoaded } } : {}),
     ...(runtime.recentChanges
       ? { recency: { spaceId: space.id, byPath: recencyByPath(runtime.recentChanges) } }
@@ -865,7 +874,18 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     set(value ? { searchDetailsOn: true } : { searchDetailsOn: false, searchDetails: null });
   },
   setAutoAnswer: (value) => set({ autoAnswer: value }),
-  setIncludeNotesInSearch: (value) => set({ includeNotesInSearch: value }),
+  setIncludeNotesInSearch: async (value) => {
+    set({ includeNotesInSearch: value });
+    const spaceId = get().activeSpaceId;
+    if (spaceId) {
+      try {
+        const repo = getContextRepository();
+        await repo.patchSpaceSettings(spaceId, { includeNotesInSearch: value });
+      } catch {
+        // Settings update failed; in-memory value still applied
+      }
+    }
+  },
   setSubscription: (tier) => {
     writeSubscription(tier);
     set({
@@ -2045,11 +2065,18 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       return;
     }
     const updatedPack = { ...state.pack, files: mergedFiles };
-    const runtime = runtimeFromPack(updatedPack);
+
+    // Incremental update: keep non-activity-log chunks, build only for activity-log files
+    const nonActivityChunks = state.chunks.filter((c) => !isActivityLogPath(c.path));
+    const activityLogPack = { ...updatedPack, files: activityFiles };
+    const activityLogChunks = buildChunks(activityLogPack);
+    const mergedChunks = [...nonActivityChunks, ...activityLogChunks];
+    const vocab = packVocabulary(mergedChunks);
+
     set({
-      pack: runtime.pack,
-      chunks: runtime.chunks,
-      vocab: runtime.vocab,
+      pack: updatedPack,
+      chunks: mergedChunks,
+      vocab,
     });
   },
   openAudit: async () => {

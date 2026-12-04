@@ -9,6 +9,7 @@ import { persistPackAsContext, setContextRepository, listSpaceSummaries } from "
 import { formatSpaceCounts, spaceHasSources } from "../kinds.ts";
 import { citationChipText } from "../../search/cite.ts";
 import type { RepoPack } from "../../repo/types.ts";
+import { getSpaceSettings, type SpaceSettings } from "../space-types.ts";
 
 function pack(name: string, marker: string): RepoPack {
   return {
@@ -97,4 +98,36 @@ test("citation chips prefix repo displayName for same-path disambiguation", () =
   assert.match(auth, /auth-service · auth-service\/src\/main\.ts:41-58/);
   assert.match(billing, /billing-service · billing-service\/src\/main\.ts:41-58/);
   assert.notEqual(auth, billing);
+});
+
+test("patchSpaceSettings updates and persists includeNotesInSearch", async () => {
+  bindAccountId("user-a");
+  const repo = createMemoryRepository();
+  setContextRepository(repo);
+  const { context } = await persistPackAsContext(pack("Test Space", "settings-test"), repo);
+
+  const before = await repo.getSpace(context.id);
+  assert.ok(before);
+  assert.equal(getSpaceSettings(before).includeNotesInSearch, true);
+
+  const updated = await repo.patchSpaceSettings(context.id, { includeNotesInSearch: false });
+  assert.equal(getSpaceSettings(updated).includeNotesInSearch, false);
+
+  const reloaded = await repo.getSpace(context.id);
+  assert.ok(reloaded);
+  assert.equal(getSpaceSettings(reloaded).includeNotesInSearch, false);
+});
+
+test("patchSpaceSettings preserves existing settings when updating one", async () => {
+  bindAccountId("user-a");
+  const repo = createMemoryRepository();
+  setContextRepository(repo);
+  const { context } = await persistPackAsContext(pack("Test Space", "settings-test"), repo);
+
+  await repo.patchSpaceSettings(context.id, { includeNotesInSearch: false });
+  await repo.patchSpaceSettings(context.id, { includeNotesInSearch: true });
+
+  const final = await repo.getSpace(context.id);
+  assert.ok(final);
+  assert.equal(getSpaceSettings(final).includeNotesInSearch, true);
 });

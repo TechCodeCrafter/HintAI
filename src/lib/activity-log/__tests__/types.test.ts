@@ -1,29 +1,52 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatTimestamp } from "../types.ts";
+import { formatTimestamp, formatLocalDate, formatTimezoneOffset, isSameLocalDay } from "../types.ts";
 
-test("formatTimestamp outputs fixed UTC ISO 8601 format", () => {
-  const timestamp = Date.UTC(2024, 2, 15, 14, 30);
+test("formatTimestamp outputs local time with UTC offset", () => {
+  const timestamp = new Date(2024, 2, 15, 20, 30).getTime();
   const result = formatTimestamp(timestamp);
-  assert.equal(result, "2024-03-15T14:30Z");
+  assert.match(result, /^2024-03-15 20:30 \(UTC[+-]\d{2}:\d{2}\)$/);
 });
 
-test("formatTimestamp pads single-digit month and day", () => {
-  const timestamp = Date.UTC(2024, 0, 5, 9, 5);
+test("formatTimestamp pads single-digit hours and minutes", () => {
+  const timestamp = new Date(2024, 0, 5, 9, 5).getTime();
   const result = formatTimestamp(timestamp);
-  assert.equal(result, "2024-01-05T09:05Z");
-});
-
-test("formatTimestamp is locale-independent", () => {
-  const timestamp = Date.UTC(2024, 11, 31, 23, 59);
-  const result = formatTimestamp(timestamp);
-  assert.equal(result, "2024-12-31T23:59Z");
+  assert.match(result, /^2024-01-05 09:05 \(UTC[+-]\d{2}:\d{2}\)$/);
 });
 
 test("formatTimestamp produces byte-identical output for same timestamp", () => {
-  const timestamp = Date.UTC(2024, 5, 15, 12, 0);
+  const timestamp = new Date(2024, 5, 15, 12, 0).getTime();
   const result1 = formatTimestamp(timestamp);
   const result2 = formatTimestamp(timestamp);
   assert.equal(result1, result2);
-  assert.equal(result1, "2024-06-15T12:00Z");
+});
+
+test("formatLocalDate outputs YYYY-MM-DD in local time", () => {
+  const date = new Date(2024, 2, 15, 20, 30);
+  const result = formatLocalDate(date);
+  assert.equal(result, "2024-03-15");
+});
+
+test("formatLocalDate pads single-digit month and day", () => {
+  const date = new Date(2024, 0, 5, 9, 5);
+  const result = formatLocalDate(date);
+  assert.equal(result, "2024-01-05");
+});
+
+test("formatTimezoneOffset formats offset correctly", () => {
+  const date = new Date();
+  const result = formatTimezoneOffset(date);
+  assert.match(result, /^UTC[+-]\d{2}:\d{2}$/);
+});
+
+test("isSameLocalDay returns true for same local day", () => {
+  const morning = new Date(2024, 2, 15, 8, 0).getTime();
+  const evening = new Date(2024, 2, 15, 22, 0).getTime();
+  assert.ok(isSameLocalDay(morning, evening));
+});
+
+test("isSameLocalDay returns false for different local days", () => {
+  const today = new Date(2024, 2, 15, 22, 0).getTime();
+  const tomorrow = new Date(2024, 2, 16, 8, 0).getTime();
+  assert.ok(!isSameLocalDay(today, tomorrow));
 });
