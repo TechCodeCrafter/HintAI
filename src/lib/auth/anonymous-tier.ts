@@ -5,7 +5,7 @@ export const ANONYMOUS_WORKSPACE_PREFIX = "ws_anon_";
 const ANONYMOUS_INSTANCE_KEY = "meethint.anonymousInstance";
 
 function authEnabled(): boolean {
-  return (import.meta.env?.VITE_AUTH_ENABLED ?? "false") !== "false";
+  return import.meta.env?.VITE_AUTH_ENABLED !== "false";
 }
 
 export class AnonymousTierError extends Error {

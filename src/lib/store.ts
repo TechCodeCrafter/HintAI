@@ -950,7 +950,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         await readFile(handle as Parameters<typeof readFile>[0], "");
       } catch (error) {
         console.warn("[file-watcher] Failed to scan directory:", error);
-        return { abortedPaths: changedPaths };
+        return { abortedPaths: changedPaths, reason: "not-ready" as const };
       }
 
       // === Re-read state after async file read ===
