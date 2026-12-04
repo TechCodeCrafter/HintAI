@@ -371,3 +371,63 @@ test("watcher deferred changes survive snapshot advance", async () => {
 
   watcher.stop();
 });
+
+test("watcher requeuePaths adds paths to deferred changes", async () => {
+  const watcher = new FileWatcher();
+  const dir = createMockDirectory([
+    { name: "test.ts", lastModified: 1000, size: 10, content: "const a = 1;" },
+  ]);
+
+  const reindexCalls: string[][] = [];
+
+  await watcher.start(dir, {
+    onChangesDetected: () => {},
+    onReindexTriggered: (paths) => reindexCalls.push([...paths]),
+    canSwapPack: () => true,
+  });
+
+  // Requeue some paths (simulating abort during refresh)
+  watcher.requeuePaths(["a.ts", "b.ts"]);
+
+  assert.ok(watcher.state.pausedForListen, "should be paused after requeuePaths");
+
+  // Resume should trigger re-index with the requeued paths
+  watcher.resumeDeferred();
+
+  assert.equal(reindexCalls.length, 1, "should trigger re-index on resume");
+  assert.ok(reindexCalls[0].includes("a.ts"), "should include a.ts");
+  assert.ok(reindexCalls[0].includes("b.ts"), "should include b.ts");
+  assert.ok(!watcher.state.pausedForListen, "should no longer be paused");
+
+  watcher.stop();
+});
+
+test("watcher requeuePaths deduplicates paths", async () => {
+  const watcher = new FileWatcher();
+  const dir = createMockDirectory([
+    { name: "test.ts", lastModified: 1000, size: 10, content: "const a = 1;" },
+  ]);
+
+  const reindexCalls: string[][] = [];
+
+  await watcher.start(dir, {
+    onChangesDetected: () => {},
+    onReindexTriggered: (paths) => reindexCalls.push([...paths]),
+    canSwapPack: () => true,
+  });
+
+  // Requeue same path multiple times
+  watcher.requeuePaths(["a.ts"]);
+  watcher.requeuePaths(["a.ts", "b.ts"]);
+  watcher.requeuePaths(["a.ts"]);
+
+  watcher.resumeDeferred();
+
+  assert.equal(reindexCalls.length, 1, "should trigger once");
+  // a.ts should appear only once
+  const aPaths = reindexCalls[0].filter((p) => p === "a.ts");
+  assert.equal(aPaths.length, 1, "a.ts should appear only once");
+  assert.ok(reindexCalls[0].includes("b.ts"), "should include b.ts");
+
+  watcher.stop();
+});

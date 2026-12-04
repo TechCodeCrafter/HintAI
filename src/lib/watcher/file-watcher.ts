@@ -365,6 +365,25 @@ export class FileWatcher {
     this.callbacks?.onReindexTriggered(paths);
   }
 
+  /**
+   * Re-queue paths that were aborted during refresh (e.g., Listen armed mid-read).
+   * These will be replayed when resumeDeferred is called.
+   */
+  requeuePaths(paths: string[]): void {
+    if (paths.length === 0) return;
+    for (const path of paths) {
+      if (!this.deferredChanges.includes(path)) {
+        this.deferredChanges.push(path);
+      }
+    }
+    this.pausedForListen = true;
+    this.log({
+      action: "skipped",
+      paths,
+      message: `Re-queued ${paths.length} aborted path(s) for later`,
+    });
+  }
+
   forceCheck(): void {
     if (this.handle && !this.pollInFlight) {
       void this.poll();

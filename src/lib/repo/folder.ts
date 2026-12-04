@@ -436,6 +436,72 @@ export function sizeSkipReason(path: string, size: number, project = true): stri
   return null;
 }
 
+/**
+ * Result of parsing a file's content.
+ */
+export type ParsedFileResult =
+  | { ok: true; content: string; language: string }
+  | { ok: false; reason: string };
+
+/**
+ * Parse a file's content using the same logic as packFromScan.
+ * Handles office files (docx, xlsx, pptx, ppt), CSV, and plain text.
+ *
+ * @param path - File path for extension detection and language mapping
+ * @param file - File object to read
+ * @param project - Whether project-specific rules apply (default true)
+ * @returns Parsed content or skip reason
+ */
+export async function parseFileContent(
+  path: string,
+  file: File,
+  project = true,
+): Promise<ParsedFileResult> {
+  // Check path-based skip rules
+  const pathReason = pathSkipReason(path, project);
+  if (pathReason) {
+    return { ok: false, reason: pathReason };
+  }
+
+  // Check size limits
+  const sizeReason = sizeSkipReason(path, file.size, project);
+  if (sizeReason) {
+    return { ok: false, reason: sizeReason };
+  }
+
+  const ext = extOf(path);
+  let content = "";
+
+  try {
+    const buffer = await file.arrayBuffer();
+
+    // Office files (docx, xlsx, pptx, ppt) but not csv
+    if (isOfficeExt(ext) && ext !== "csv") {
+      content = await parseOfficeBuffer(ext, buffer);
+    } else {
+      // Plain text, csv, ipynb, etc.
+      content = decodeFileText(buffer);
+      if (!looksText(content)) {
+        return { ok: false, reason: SKIP_LABEL.binaries };
+      }
+      // CSV gets special parsing after text decode
+      if (ext === "csv") {
+        content = parseCsvText(content);
+      }
+    }
+  } catch (error) {
+    console.warn(`Could not read ${path}:`, error);
+    return { ok: false, reason: SKIP_LABEL.failed };
+  }
+
+  // Empty files after parsing
+  if (!content.trim()) {
+    return { ok: false, reason: SKIP_LABEL.empty };
+  }
+
+  return { ok: true, content, language: langOf(path) };
+}
+
 /** The outermost folder of `path` that the folder rules leave out, or null when none does. */
 function skippedFolderOf(path: string): string | null {
   const parts = path.split("/");
@@ -730,6 +796,7 @@ export async function packFromScan(scan: FolderScan, options?: FolderLoadOptions
       skippedFiles.push({ path: item.path, reason });
       continue;
     }
+    // Use the shared per-file loader (skips path/size checks since capReason handles them here)
     const ext = extOf(item.path);
     let content = "";
     try {

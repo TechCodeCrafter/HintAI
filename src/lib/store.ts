@@ -378,12 +378,15 @@ type MeetHintState = {
    * Incrementally re-index changed files from the directory handle.
    * Only updates the files that changed, preserving citations.
    * Pass boundSpaceId to ensure the refresh only happens if the active space matches.
+   * 
+   * @returns Object with abortedPaths if the refresh was aborted (Listen armed or not ready),
+   *          so the caller can re-queue them. Returns `{}` on success.
    */
   refreshChangedFiles: (
     handle: import("@/lib/repo/folder").DirectoryLike,
     changedPaths: string[],
     boundSpaceId?: string | null,
-  ) => Promise<void>;
+  ) => Promise<{ abortedPaths?: string[] }>;
   arm: () => void;
   disarm: () => void;
   setOverlay: (value: boolean) => void;
@@ -847,28 +850,32 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   setWatcherEnabled: (enabled) => set({ watcherEnabled: enabled }),
   refreshChangedFiles: async (handle, changedPaths, boundSpaceId) => {
     const state = get();
-    // Ignore if no active space, not ready, or space differs from watcher's bound space
-    if (!state.activeSpaceId || state.contextStatus !== "ready") return;
+    // Abort if no active space or not ready - return paths for deferral
+    if (!state.activeSpaceId || state.contextStatus !== "ready") {
+      console.log(`[file-watcher] Aborting: context not ready`);
+      return { abortedPaths: changedPaths };
+    }
     if (boundSpaceId && state.activeSpaceId !== boundSpaceId) {
       console.log(`[file-watcher] Ignoring changes: active space differs from watcher space`);
-      return;
+      return {};
     }
-    if (changedPaths.length === 0) return;
+    if (changedPaths.length === 0) return {};
 
     // Re-check armed state - Listen may have armed during the async read
     if (state.armed) {
-      console.log(`[file-watcher] Deferring: Listen armed during refresh`);
-      return;
+      console.log(`[file-watcher] Deferring: Listen armed at start`);
+      return { abortedPaths: changedPaths };
     }
 
-    const { pathSkipReason, sizeSkipReason, langOf, shouldSkipDirectory } = await import("@/lib/repo/folder");
+    const { parseFileContent, shouldSkipDirectory } = await import("@/lib/repo/folder");
     const pack = state.pack;
     const pathSet = new Set(changedPaths);
 
-    // Track which paths we successfully read vs which are deleted/missing
+    // Track which paths we successfully read vs which are deleted/missing/skipped
     const updatedFiles: Array<{ path: string; content: string; language: string }> = [];
     const deletedPaths = new Set(changedPaths);
     const skippedPaths: string[] = [];
+    const existingPathsInPack = new Set(pack.files.map((f) => f.path));
 
     const readFile = async (
       dir: { name: string; values: () => AsyncIterable<{ kind: string; name: string; getFile?: () => Promise<File>; values?: () => AsyncIterable<unknown> }> },
@@ -883,34 +890,17 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         } else if (entry.kind === "file" && entry.getFile && pathSet.has(path)) {
           deletedPaths.delete(path); // File exists
 
-          // Apply skip rules (same as packFromScan)
-          const skipReason = pathSkipReason(path);
-          if (skipReason) {
-            skippedPaths.push(path);
-            continue;
-          }
-
           try {
             const file = await entry.getFile();
+            // Use the shared per-file loader (handles office, csv, ipynb, text, skip rules)
+            const result = await parseFileContent(path, file);
 
-            // Check size limits
-            const sizeReason = sizeSkipReason(path, file.size);
-            if (sizeReason) {
+            if (result.ok) {
+              updatedFiles.push({ path, content: result.content, language: result.language });
+            } else {
+              // File is now skipped (empty, oversized, skip rule, binary, etc.)
               skippedPaths.push(path);
-              continue;
             }
-
-            const content = await file.text();
-
-            // Skip empty files
-            if (!content.trim()) {
-              skippedPaths.push(path);
-              continue;
-            }
-
-            // Detect language properly
-            const language = langOf(path);
-            updatedFiles.push({ path, content, language });
           } catch (error) {
             // NotFoundError or other read error - treat as deleted
             if (error instanceof DOMException && error.name === "NotFoundError") {
@@ -928,33 +918,45 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       await readFile(handle as Parameters<typeof readFile>[0], "");
     } catch (error) {
       console.warn("[file-watcher] Failed to scan directory:", error);
-      return;
+      return { abortedPaths: changedPaths };
+    }
+
+    // Check armed after the async read - return paths for deferral if armed
+    if (get().armed) {
+      console.log(`[file-watcher] Aborting: Listen armed after read`);
+      return { abortedPaths: changedPaths };
+    }
+
+    // Paths that were in the pack but are now skipped must be removed
+    const nowSkippedButWasInPack = skippedPaths.filter((p) => existingPathsInPack.has(p));
+
+    const hasUpdates = updatedFiles.length > 0;
+    const hasDeletes = deletedPaths.size > 0;
+    const hasSkippedRemovals = nowSkippedButWasInPack.length > 0;
+
+    if (!hasUpdates && !hasDeletes && !hasSkippedRemovals) {
+      if (skippedPaths.length > 0) {
+        console.log(`[file-watcher] Skipped ${skippedPaths.length} file(s): ${skippedPaths.slice(0, 3).join(", ")}${skippedPaths.length > 3 ? "..." : ""}`);
+      }
+      return {};
     }
 
     // Final armed check before updating state
     if (get().armed) {
       console.log(`[file-watcher] Aborting: Listen armed before state update`);
-      return;
-    }
-
-    const hasUpdates = updatedFiles.length > 0;
-    const hasDeletes = deletedPaths.size > 0;
-
-    if (!hasUpdates && !hasDeletes) {
-      if (skippedPaths.length > 0) {
-        console.log(`[file-watcher] Skipped ${skippedPaths.length} file(s): ${skippedPaths.slice(0, 3).join(", ")}${skippedPaths.length > 3 ? "..." : ""}`);
-      }
-      return;
+      return { abortedPaths: changedPaths };
     }
 
     // Build updated pack
     const updatedPack = { ...pack };
-    const existingPaths = new Set(pack.files.map((f) => f.path));
     const changedPathsSet = new Set<string>();
 
-    // Start with existing files, excluding deleted ones
+    // Paths to remove: deleted + skipped (that were previously in pack)
+    const pathsToRemove = new Set([...deletedPaths, ...nowSkippedButWasInPack]);
+
+    // Start with existing files, excluding deleted/skipped ones
     updatedPack.files = pack.files.filter((f) => {
-      if (deletedPaths.has(f.path)) {
+      if (pathsToRemove.has(f.path)) {
         changedPathsSet.add(f.path);
         return false;
       }
@@ -968,7 +970,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       const idx = pathToIndex.get(path);
       if (idx !== undefined) {
         updatedPack.files[idx] = { ...updatedPack.files[idx], content, language };
-      } else if (!existingPaths.has(path)) {
+      } else if (!existingPathsInPack.has(path)) {
         // New file
         updatedPack.files.push({ path, content, language });
       }
@@ -999,8 +1001,12 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     const summary: string[] = [];
     if (updatedFiles.length > 0) summary.push(`${updatedFiles.length} updated`);
     if (deletedPaths.size > 0) summary.push(`${deletedPaths.size} removed`);
-    if (skippedPaths.length > 0) summary.push(`${skippedPaths.length} skipped`);
+    if (nowSkippedButWasInPack.length > 0) summary.push(`${nowSkippedButWasInPack.length} now-skipped`);
+    if (skippedPaths.length > nowSkippedButWasInPack.length) {
+      summary.push(`${skippedPaths.length - nowSkippedButWasInPack.length} skipped`);
+    }
     console.log(`[file-watcher] Re-indexed: ${summary.join(", ")}`);
+    return {};
   },
   arm: () => {
     playTimeouts.splice(0).forEach((id) => window.clearTimeout(id));

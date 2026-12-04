@@ -296,3 +296,160 @@ test("refreshChangedFiles skips empty files", async () => {
   const normalFile = state.pack.files.find((f) => f.path === "normal.ts");
   assert.ok(normalFile, "normal.ts should be added");
 });
+
+test("refreshChangedFiles removes files that are now skipped (empty/oversized)", async () => {
+  // File was in pack, but is now empty or oversized
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([
+      makeRepoFile("was-content.ts", "const x = 1;"),
+      makeRepoFile("stays.ts", "const y = 2;"),
+    ]),
+    chunks: [
+      makeChunk("was-content.ts", "const x = 1;"),
+      makeChunk("stays.ts", "const y = 2;"),
+    ],
+    watcherSpaceId: "test-space",
+  });
+
+  // was-content.ts is now empty
+  const handle = createMockDirectory([
+    { name: "was-content.ts", content: "" },
+    { name: "stays.ts", content: "const y = 2;" },
+  ]);
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+  await refreshChangedFiles(handle, ["was-content.ts"]);
+
+  const state = useMeetHint.getState();
+
+  // was-content.ts should be removed from pack (now empty)
+  const removed = state.pack.files.find((f) => f.path === "was-content.ts");
+  assert.ok(!removed, "empty file should be removed from pack");
+
+  // Chunks for was-content.ts should be removed
+  const removedChunks = state.chunks.filter((c) => c.path === "was-content.ts");
+  assert.equal(removedChunks.length, 0, "should have no chunks for now-skipped file");
+
+  // stays.ts should still be there
+  const stays = state.pack.files.find((f) => f.path === "stays.ts");
+  assert.ok(stays, "stays.ts should remain");
+});
+
+test("refreshChangedFiles returns abortedPaths when context not ready", async () => {
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "booting", // Not ready
+    pack: makePack([]),
+    chunks: [],
+    watcherSpaceId: "test-space",
+  });
+
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 1;" },
+  ]);
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+  const result = await refreshChangedFiles(handle, ["a.ts"]);
+
+  // Should return aborted paths
+  assert.ok(result.abortedPaths, "should return abortedPaths");
+  assert.equal(result.abortedPaths?.length, 1, "should have 1 aborted path");
+  assert.ok(result.abortedPaths?.includes("a.ts"), "should include a.ts");
+});
+
+test("refreshChangedFiles returns abortedPaths when armed at start", async () => {
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([]),
+    chunks: [],
+    armed: true, // Listen is armed
+    watcherSpaceId: "test-space",
+  });
+
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 1;" },
+  ]);
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+  const result = await refreshChangedFiles(handle, ["a.ts"]);
+
+  // Should return aborted paths
+  assert.ok(result.abortedPaths, "should return abortedPaths when armed");
+  assert.equal(result.abortedPaths?.length, 1, "should have 1 aborted path");
+});
+
+test("refreshChangedFiles returns empty object on success", async () => {
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([]),
+    chunks: [],
+    watcherSpaceId: "test-space",
+  });
+
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 1;" },
+  ]);
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+  const result = await refreshChangedFiles(handle, ["a.ts"]);
+
+  // Should return empty object on success
+  assert.ok(!result.abortedPaths, "should not have abortedPaths on success");
+});
+
+test("refreshChangedFiles handles CSV files correctly", async () => {
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([]),
+    chunks: [],
+    watcherSpaceId: "test-space",
+  });
+
+  const csvContent = "name,value\nfoo,1\nbar,2";
+  const handle = createMockDirectory([
+    { name: "data.csv", content: csvContent },
+  ]);
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+  await refreshChangedFiles(handle, ["data.csv"]);
+
+  const state = useMeetHint.getState();
+
+  const csvFile = state.pack.files.find((f) => f.path === "data.csv");
+  assert.ok(csvFile, "CSV file should be added");
+  assert.equal(csvFile?.language, "csv", "language should be csv");
+  // CSV parsing reformats the content
+  assert.ok(csvFile?.content.includes("name"), "content should include header");
+});
+
+test("refreshChangedFiles handles ipynb (JSON notebook) files", async () => {
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([]),
+    chunks: [],
+    watcherSpaceId: "test-space",
+  });
+
+  const ipynbContent = JSON.stringify({
+    cells: [{ cell_type: "code", source: ["print('hello')"] }],
+  });
+  const handle = createMockDirectory([
+    { name: "notebook.ipynb", content: ipynbContent },
+  ]);
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+  await refreshChangedFiles(handle, ["notebook.ipynb"]);
+
+  const state = useMeetHint.getState();
+
+  const ipynbFile = state.pack.files.find((f) => f.path === "notebook.ipynb");
+  assert.ok(ipynbFile, "ipynb file should be added");
+  assert.equal(ipynbFile?.language, "ipynb", "language should be ipynb");
+  assert.ok(ipynbFile?.content.includes("print"), "content should include code");
+});

@@ -87,7 +87,14 @@ export function useFileWatcher(): UseFileWatcherReturn {
         console.log("[file-watcher] Re-index triggered for:", paths);
         setState(watcher.state);
         if (activeSpaceId && watcherHandle) {
-          void refreshChangedFiles(watcherHandle, paths, boundSpaceId);
+          void (async () => {
+            const result = await refreshChangedFiles(watcherHandle, paths, boundSpaceId);
+            // If refresh was aborted, re-queue paths for later
+            if (result.abortedPaths && result.abortedPaths.length > 0) {
+              console.log(`[file-watcher] Re-queuing ${result.abortedPaths.length} aborted path(s)`);
+              watcher.requeuePaths(result.abortedPaths);
+            }
+          })();
         }
       },
       onError: (error) => {
