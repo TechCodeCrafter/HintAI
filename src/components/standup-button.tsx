@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ClipboardList } from "lucide-react";
 import { StandupDialog } from "@/components/standup-dialog";
 import { useMeetHint } from "@/lib/store";
+import type { RepoCommit } from "@/lib/standup/types";
 
 type StandupButtonProps = {
   className?: string;
@@ -13,6 +14,15 @@ type StandupButtonProps = {
 export function StandupButton({ className, iconOnly }: StandupButtonProps) {
   const [open, setOpen] = useState(false);
   const pack = useMeetHint((s) => s.pack);
+
+  // Convert pack commits to RepoCommit type
+  const commits: RepoCommit[] = pack.commits.map((c) => ({
+    sha: c.sha,
+    message: c.message,
+    author: c.author,
+    date: c.date,
+    files: c.files,
+  }));
 
   return (
     <>
@@ -29,7 +39,7 @@ export function StandupButton({ className, iconOnly }: StandupButtonProps) {
       <StandupDialog
         open={open}
         onClose={() => setOpen(false)}
-        commits={pack.commits}
+        commits={commits}
         activityLogEntries={undefined}
       />
     </>
