@@ -392,6 +392,17 @@ export function shouldTryTier2(query: string, hits: Hit[], vocab?: Set<string>):
 }
 
 /**
+ * Spelled-out numbers that indicate specific quantities.
+ */
+const SPELLED_NUMBERS = new Set([
+  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+  "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+  "hundred", "thousand", "million", "billion", "trillion",
+  "dozen", "dozens", "score", "scores",
+]);
+
+/**
  * Output guard: checks if the model's response contains fact-like content
  * that should not be in a Tier 2 reasoning answer.
  * 
@@ -406,7 +417,7 @@ export function isReasoningOutputSafe(text: string, vocab?: Set<string>): boolea
     // Any numbers (except single digits in common phrases like "2-3 options")
     /\b\d{2,}\b/,                    // Two or more digit numbers
     /\b\d+\.\d+\b/,                  // Decimal numbers
-    // Percentages
+    // Percentages (numeric)
     /\d+(\.\d+)?%/,
     // Currency
     /\$\d+|\d+\s*(dollars?|usd|eur|gbp|cents?)/i,
@@ -421,13 +432,25 @@ export function isReasoningOutputSafe(text: string, vocab?: Set<string>): boolea
     /\b\d+\s*(ms|milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?)\b/i,
     // Specific counts
     /\b\d+\s*(users?|customers?|requests?|calls?|transactions?|instances?|servers?|nodes?)\b/i,
+    // Spelled-out percentages and comparisons
+    /\b(ninety|eighty|seventy|sixty|fifty|forty|thirty|twenty)[-\s]*(nine|eight|seven|six|five|four|three|two|one)?\s*(percent|%)/i,
+    /\b(one|two|three|four|five|six|seven|eight|nine|ten)\s*(percent|%)/i,
+    /\bhundred\s*percent\b/i,
+    // Multipliers that suggest specific comparisons
+    /\b(twice|thrice|half)\s+(as|the)\b/i,
+    /\b(double|triple|quadruple)\s+(the|that|their)\b/i,
+    // "a dozen" / "dozens of" (specific quantity)
+    /\ba\s+dozen\b/i,
+    /\bdozens?\s+of\b/i,
+    // "X times" multipliers
+    /\b(two|three|four|five|six|seven|eight|nine|ten)\s+times\s+(as|more|faster|slower|larger|smaller|better|worse)\b/i,
   ];
   
   if (factOutputPatterns.some((pattern) => pattern.test(text))) {
     return false;
   }
   
-  // Check for distinctive pack terms in the output
+  // Check for distinctive pack terms in the output (single words)
   if (vocab) {
     const words = text.split(/\s+/);
     for (const word of words) {
@@ -437,9 +460,58 @@ export function isReasoningOutputSafe(text: string, vocab?: Set<string>): boolea
         return false;
       }
     }
+    
+    // Check for distinctive bigrams (two-word pack phrases)
+    for (let i = 0; i < words.length - 1; i++) {
+      const w1 = words[i].replace(/[?.!,;:'"()]+/g, "").toLowerCase();
+      const w2 = words[i + 1].replace(/[?.!,;:'"()]+/g, "").toLowerCase();
+      if (w1.length < 2 || w2.length < 2) continue;
+      
+      const bigram = `${w1} ${w2}`;
+      if (vocab.has(bigram)) {
+        // Bigrams in vocab are always distinctive (they're multi-word identifiers)
+        return false;
+      }
+      
+      // Also check if both words are in vocab and form a distinctive pair
+      // (e.g., "retry cap" where both "retry" and "cap" are in vocab but
+      // "cap" alone wouldn't trigger because it's common)
+      if (vocab.has(w1) && vocab.has(w2)) {
+        // Skip if both words are in stopwords (common pair)
+        if (COMMON_ENGLISH_STOPWORDS.has(w1) && COMMON_ENGLISH_STOPWORDS.has(w2)) continue;
+        // Skip if the bigram is a common programming phrase
+        if (isCommonProgrammingBigram(w1, w2)) continue;
+        // This is a distinctive pack bigram
+        return false;
+      }
+    }
   }
   
   return true;
+}
+
+/**
+ * Common programming bigrams that shouldn't trigger the vocab guard.
+ */
+function isCommonProgrammingBigram(w1: string, w2: string): boolean {
+  const commonBigrams = new Set([
+    "error handling", "state management", "event loop", "data model",
+    "type system", "type safety", "null check", "null pointer",
+    "async await", "try catch", "if else", "for loop", "while loop",
+    "code review", "pull request", "merge request", "code base",
+    "best practice", "best practices", "use case", "use cases",
+    "design pattern", "design patterns", "data structure", "data structures",
+    "unit test", "unit tests", "test case", "test cases",
+    "api call", "api calls", "http request", "http requests",
+    "database query", "database queries", "sql query", "sql queries",
+    "cache hit", "cache miss", "rate limit", "rate limiting",
+    "load balancer", "load balancing", "health check", "health checks",
+    "log file", "log files", "log level", "log levels",
+    "config file", "config files", "env variable", "env variables",
+    "file system", "file path", "file name", "file size",
+    "memory leak", "memory usage", "cpu usage", "disk space",
+  ]);
+  return commonBigrams.has(`${w1} ${w2}`);
 }
 
 async function defaultAsk(

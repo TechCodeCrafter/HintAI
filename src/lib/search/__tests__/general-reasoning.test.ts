@@ -593,3 +593,153 @@ test("generateReasonedAnswer silences output with fact content", async () => {
   assert.equal(clean.ok, true, "clean response without facts should pass");
   assert.ok(clean.ok && clean.answer.say.includes("monolith"), "clean response should contain the advice");
 });
+
+test("output guard rejects spelled-out numbers and percentages", async () => {
+  const { isReasoningOutputSafe } = await import("../general-reasoning.ts");
+  
+  // Safe outputs
+  assert.ok(isReasoningOutputSafe("Consider a few different approaches here."));
+  assert.ok(isReasoningOutputSafe("There are several options to explore."));
+  
+  // Spelled-out percentages
+  assert.equal(
+    isReasoningOutputSafe("You should aim for ninety-nine percent uptime."),
+    false,
+    "spelled-out 'ninety-nine percent' should be blocked",
+  );
+  assert.equal(
+    isReasoningOutputSafe("That gives you about fifty percent coverage."),
+    false,
+    "spelled-out 'fifty percent' should be blocked",
+  );
+  assert.equal(
+    isReasoningOutputSafe("Expect ten percent of requests to fail."),
+    false,
+    "spelled-out 'ten percent' should be blocked",
+  );
+  assert.equal(
+    isReasoningOutputSafe("Go for hundred percent test coverage."),
+    false,
+    "'hundred percent' should be blocked",
+  );
+  
+  // Multipliers (twice as, double the, etc.)
+  assert.equal(
+    isReasoningOutputSafe("This approach is twice as fast."),
+    false,
+    "'twice as' should be blocked",
+  );
+  assert.equal(
+    isReasoningOutputSafe("That will double the throughput."),
+    false,
+    "'double the' should be blocked",
+  );
+  assert.equal(
+    isReasoningOutputSafe("It's half the cost of the alternative."),
+    false,
+    "'half the' should be blocked",
+  );
+  assert.equal(
+    isReasoningOutputSafe("Expect triple the latency."),
+    false,
+    "'triple the' should be blocked",
+  );
+  
+  // "a dozen" / "dozens of"
+  assert.equal(
+    isReasoningOutputSafe("You'll need a dozen microservices."),
+    false,
+    "'a dozen' should be blocked",
+  );
+  assert.equal(
+    isReasoningOutputSafe("There are dozens of edge cases to handle."),
+    false,
+    "'dozens of' should be blocked",
+  );
+  
+  // "X times as/more"
+  assert.equal(
+    isReasoningOutputSafe("This is three times faster than the old approach."),
+    false,
+    "'three times faster' should be blocked",
+  );
+  assert.equal(
+    isReasoningOutputSafe("Caching makes it five times more efficient."),
+    false,
+    "'five times more' should be blocked",
+  );
+});
+
+test("output guard rejects distinctive pack bigrams", async () => {
+  const { isReasoningOutputSafe } = await import("../general-reasoning.ts");
+  
+  // Vocab with multi-word phrases and individual terms
+  const vocab = new Set([
+    "retry", "cap", "retry cap",        // bigram: "retry cap"
+    "settlement", "guard",               // could form bigram
+    "build", "merchant", "export",       // common words, shouldn't block alone
+    "acme",                              // distinctive single term
+  ]);
+  
+  // Safe: common programming bigrams
+  assert.ok(
+    isReasoningOutputSafe("Consider error handling and state management.", vocab),
+    "common bigrams should not be blocked",
+  );
+  assert.ok(
+    isReasoningOutputSafe("Use rate limiting at the API layer.", vocab),
+    "'rate limiting' is a common programming bigram",
+  );
+  
+  // Unsafe: exact bigram match in vocab
+  assert.equal(
+    isReasoningOutputSafe("Check the retry cap configuration.", vocab),
+    false,
+    "exact bigram 'retry cap' in vocab should be blocked",
+  );
+  
+  // Unsafe: both words from vocab form distinctive pair
+  assert.equal(
+    isReasoningOutputSafe("The settlement guard handles this case.", vocab),
+    false,
+    "distinctive bigram 'settlement guard' (both in vocab) should be blocked",
+  );
+  
+  // Safe: one word from vocab, one common word
+  const vocabWithCommon = new Set(["acme", "service"]);
+  assert.ok(
+    isReasoningOutputSafe("Consider a service mesh for this.", vocabWithCommon),
+    "'service' alone shouldn't block when paired with common word",
+  );
+});
+
+test("generateReasonedAnswer silences spelled-out numbers", async () => {
+  const { generateReasonedAnswer } = await import("../general-reasoning.ts");
+  
+  const withSpelledPercent = await generateReasonedAnswer("Should we aim for high availability?", 0, {
+    ask: async () => ({ text: "Yes, target ninety-nine percent uptime with redundancy at every layer." }),
+  });
+  assert.equal(withSpelledPercent.ok, false, "spelled-out percentage should be silenced");
+  
+  const withDozen = await generateReasonedAnswer("How many services?", 0, {
+    ask: async () => ({ text: "Start small. A dozen microservices is probably too many at first." }),
+  });
+  assert.equal(withDozen.ok, false, "'a dozen' should be silenced");
+  
+  const withTwice = await generateReasonedAnswer("Is caching worth it?", 0, {
+    ask: async () => ({ text: "Definitely. It's twice as fast with a simple Redis layer." }),
+  });
+  assert.equal(withTwice.ok, false, "'twice as' should be silenced");
+});
+
+test("generateReasonedAnswer silences distinctive bigrams", async () => {
+  const { generateReasonedAnswer } = await import("../general-reasoning.ts");
+  
+  const vocab = new Set(["retry", "cap", "retry cap"]);
+  
+  const withBigram = await generateReasonedAnswer("How should we handle failures?", 0, {
+    vocab,
+    ask: async () => ({ text: "The retry cap is the key parameter to tune for resilience." }),
+  });
+  assert.equal(withBigram.ok, false, "distinctive bigram should be silenced");
+});
