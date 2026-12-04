@@ -9,7 +9,7 @@ import { GROK_PROVIDERS } from "@/lib/auth/providers";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useClientMounted } from "@/lib/use-client-mounted";
 
-const E2E_EMAIL_AUTH = import.meta.env.VITE_E2E === "true";
+const E2E_EMAIL_AUTH = import.meta.env?.VITE_E2E === "true";
 
 /** The product, in one exchange. Rendered as a miniature live-answer panel. */
 function ProductDemo() {

@@ -18,8 +18,8 @@ type Waiter = {
 // so the real-audio specs can exercise Whisper without every other spec
 // downloading a model.
 function localAsrEnabled(): boolean {
-  if (import.meta.env.VITE_LOCAL_ASR === "1") return true;
-  if (import.meta.env.VITE_E2E !== "true" || typeof window === "undefined") return false;
+  if (import.meta.env?.VITE_LOCAL_ASR === "1") return true;
+  if (import.meta.env?.VITE_E2E !== "true" || typeof window === "undefined") return false;
   return (window as Window & { __MEETHINT_LOCAL_ASR__?: boolean }).__MEETHINT_LOCAL_ASR__ === true;
 }
 
@@ -117,7 +117,7 @@ export function warmupAsr(): Promise<boolean> {
 
 // E2E builds expose the warm-up so the real-audio specs can wait for the model
 // (download plus first decode) before clicking Listen.
-if (import.meta.env.VITE_E2E === "true" && typeof window !== "undefined") {
+if (import.meta.env?.VITE_E2E === "true" && typeof window !== "undefined") {
   (window as Window & { __meethintAsrWarmup?: () => Promise<boolean> }).__meethintAsrWarmup = warmupAsr;
 }
 

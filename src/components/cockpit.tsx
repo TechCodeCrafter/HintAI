@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FileCode2,
   FileText,
   FolderGit2,
@@ -26,9 +27,9 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
+import { HelpedFeedback, answerKindFromCard } from "@/components/helped-feedback";
 import { ActivityLogDialog } from "@/components/activity-log-dialog";
 import { useActivityLogSync } from "@/lib/activity-log/use-activity-log-sync";
-import { AnswerFeedback } from "@/components/answer-feedback";
 import { StandupButton } from "@/components/standup-button";
 import { CockpitStandupDialog } from "@/components/cockpit-standup-dialog";
 import { SearchDetailsPanel, SearchDetailsToggle } from "@/components/search-details";
@@ -76,6 +77,7 @@ import { VerifiedCitations } from "@/components/verified-citations";
 import { ConsideredSources } from "@/components/considered-sources";
 import { stillLoaded } from "@/lib/search/considered";
 import { citedLineRange, isDocumentCitation, isFileCitation } from "@/lib/search/cite";
+import { hashText } from "@/lib/search/evidence";
 import type { Citation, ConsideredFile, ConsideredSource } from "@/lib/repo/types";
 import { questionChips } from "@/lib/search/local-card";
 import { cleanCaption } from "@/lib/search/question";
@@ -102,6 +104,7 @@ import { CodeHeavyHint } from "@/components/code-heavy-hint";
 import { IndexSummaryNote } from "@/components/index-summary-note";
 import { SourceFileList } from "@/components/source-file-list";
 import { useIndexedFileCount } from "@/components/use-indexed-file-count";
+import { useFileWatcher } from "@/lib/watcher/use-file-watcher";
 
 type MobilePane = "repo" | "room" | "card";
 
@@ -147,6 +150,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const { ready: vaultReady } = useAccountVaultReady();
   useActivityLogSync();
   const folderPicker = useFolderPicker();
+  const fileWatcher = useFileWatcher();
   const filesRef = useRef<HTMLInputElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);
   const lastQuery = useRef<string | null>(null);
@@ -461,6 +465,22 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
               />
               <span className="hidden lg:inline">Auto answer</span>
             </Button>
+            {fileWatcher.hasHandle ? (
+              <Button
+                variant="quiet"
+                size="sm"
+                data-testid="watcher-toggle"
+                aria-pressed={fileWatcher.enabled}
+                aria-label={fileWatcher.enabled ? "File watcher on" : "File watcher off"}
+                title="Auto re-index when files change"
+                disabled={!searchReady}
+                className={fileWatcher.enabled ? "border-transparent bg-accent-soft text-fg" : undefined}
+                onClick={fileWatcher.toggle}
+              >
+                <Eye className="size-4" />
+                <span className="hidden lg:inline">Watch</span>
+              </Button>
+            ) : null}
             <Button
               variant="quiet"
               size="sm"
@@ -2001,6 +2021,11 @@ function CardPane({
   const [sayOpen, setSayOpen] = useState(true);
   const loadedPaths = useMemo(() => new Set(pack.files.map((file) => file.path)), [pack.files]);
   const loadedSourceIds = useMemo(() => new Set(sources.map((source) => source.sourceId)), [sources]);
+  // Current content hashes for citation staleness detection
+  const currentHashes = useMemo(
+    () => new Map(pack.files.map((file) => [file.path, hashText(file.content)])),
+    [pack.files],
+  );
   // The inline excerpt can only be shown for evidence that is in a file.
   const citedFile = card?.citations.find(isFileCitation);
   const cited = pack.files.find((f) => f.path === citedFile?.path);
@@ -2031,6 +2056,8 @@ function CardPane({
         explained={isExplainedAnswer(card.answerMode)}
         // While the space is still loading, "not loaded" would be a guess.
         loadedPaths={searchReady ? loadedPaths : undefined}
+        // Current file hashes for citation staleness detection
+        currentHashes={searchReady ? currentHashes : undefined}
         onOpenCited={onOpenCited}
       />
     ) : null;
@@ -2066,14 +2093,14 @@ function CardPane({
           {searching ? <span className="search-spin" aria-label="Searching" /> : null}
         </span>
         <span className="ground-head-right flex items-center gap-1">
-          {card?.say && card.answerId && card.flightTier != null && card.flightLatencyMs != null ? (
-            <AnswerFeedback
-              traceId={card.answerId}
+          {card && card.answerId && activeSpaceId && card.flightTier != null && card.flightLatencyMs != null ? (
+            <HelpedFeedback
               answerId={card.answerId}
+              answerKind={answerKindFromCard(card)}
               tier={card.flightTier}
               latencyMs={card.flightLatencyMs}
               workspaceId={currentWorkspaceId() ?? defaultWorkspaceId()}
-              spaceId={activeSpaceId ?? undefined}
+              spaceId={activeSpaceId}
               sourceIds={telemetryFromCard(card).sourceIds}
             />
           ) : null}

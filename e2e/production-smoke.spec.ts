@@ -124,7 +124,7 @@ test("fresh account production smoke — full gate", async () => {
     steps["supported-ask"] = "PASS";
     steps["citation-open"] = "PASS";
 
-    await askCard.getByTestId("answer-feedback-useful").click();
+    await askCard.getByTestId("helped-feedback-yes").click();
     steps["feedback-useful"] = "PASS";
 
     await page.getByTestId("ask-query").fill(SMOKE_UNSUPPORTED_QUESTION);
@@ -174,9 +174,9 @@ test("fresh account production smoke — full gate", async () => {
     const liveCard = page.getByTestId("card");
     await liveCard.waitFor({ timeout: 90_000 });
     await expect(liveCard.getByTestId("card-say")).toBeVisible({ timeout: 90_000 });
-    await expect(liveCard.getByTestId("answer-feedback-toggle")).toBeEnabled({ timeout: 30_000 });
-    await liveCard.getByTestId("answer-feedback-toggle").click();
-    await liveCard.getByTestId("answer-feedback-wrong-source").click();
+    await expect(liveCard.getByTestId("helped-feedback-no")).toBeEnabled({ timeout: 30_000 });
+    await liveCard.getByTestId("helped-feedback-no").click();
+    await liveCard.getByTestId("helped-feedback-reason-wrong-source").click();
     steps["feedback-not-useful"] = "PASS";
 
     diagnosticsJson = await collectSmokeDiagnostics(page);

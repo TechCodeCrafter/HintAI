@@ -390,6 +390,28 @@ type MeetHintState = {
   memory: MemoryTurn[];
   /** Where the last search looked: the files the thread cited, or the whole index. */
   lastSearchRoute: "thread" | "full" | null;
+  /** Directory handle for file watcher (from File System Access API). */
+  watcherHandle: import("@/lib/repo/folder").DirectoryLike | null;
+  /** Whether the file watcher is enabled. */
+  watcherEnabled: boolean;
+  /** The spaceId that the watcher handle belongs to. */
+  watcherSpaceId: string | null;
+  setWatcherHandle: (handle: import("@/lib/repo/folder").DirectoryLike | null) => void;
+  setWatcherEnabled: (enabled: boolean) => void;
+  /**
+   * Incrementally re-index changed files from the directory handle.
+   * Only updates the files that changed, preserving citations.
+   * Pass boundSpaceId to ensure the refresh only happens if the active space matches.
+   * 
+   * @returns Object with abortedPaths if the refresh was aborted (Listen armed or not ready),
+   *          so the caller can re-queue them. Returns `{}` on success.
+   *          `reason: "not-ready"` indicates context wasn't ready (should replay on next poll).
+   */
+  refreshChangedFiles: (
+    handle: import("@/lib/repo/folder").DirectoryLike,
+    changedPaths: string[],
+    boundSpaceId?: string | null,
+  ) => Promise<{ abortedPaths?: string[]; reason?: "not-ready" | "armed" }>;
   arm: () => void;
   disarm: () => void;
   setOverlay: (value: boolean) => void;
@@ -859,6 +881,254 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   thread: null,
   memory: [],
   lastSearchRoute: null,
+  watcherHandle: null,
+  watcherEnabled: false,
+  /** The spaceId that the watcher handle belongs to. */
+  watcherSpaceId: null as string | null,
+  setWatcherHandle: (handle) => {
+    const spaceId = useMeetHint.getState().activeSpaceId;
+    set({ watcherHandle: handle, watcherSpaceId: handle ? spaceId : null });
+  },
+  setWatcherEnabled: (enabled) => set({ watcherEnabled: enabled }),
+  refreshChangedFiles: (() => {
+    type RefreshResult = { abortedPaths?: string[]; reason?: "not-ready" | "armed" };
+    // Mutex to serialize overlapping refresh calls
+    let refreshMutex: Promise<RefreshResult> = Promise.resolve({});
+
+    return async (
+      handle: import("@/lib/repo/folder").DirectoryLike,
+      changedPaths: string[],
+      boundSpaceId?: string | null,
+    ): Promise<RefreshResult> => {
+      // Queue behind any in-flight refresh
+      const previousRefresh = refreshMutex;
+      let resolveThis: (result: RefreshResult) => void;
+      refreshMutex = new Promise((resolve) => {
+        resolveThis = resolve;
+      });
+
+      // Wait for previous refresh to complete
+      await previousRefresh;
+
+      try {
+        return await doRefresh(handle, changedPaths, boundSpaceId);
+      } finally {
+        resolveThis!({});
+      }
+    };
+
+    async function doRefresh(
+      handle: import("@/lib/repo/folder").DirectoryLike,
+      changedPaths: string[],
+      boundSpaceId?: string | null,
+    ): Promise<RefreshResult> {
+      const state = get();
+      // Abort if no active space or not ready - return paths for deferral
+      if (!state.activeSpaceId || state.contextStatus !== "ready") {
+        console.log(`[file-watcher] Aborting: context not ready`);
+        return { abortedPaths: changedPaths, reason: "not-ready" as const };
+      }
+      if (boundSpaceId && state.activeSpaceId !== boundSpaceId) {
+        console.log(`[file-watcher] Ignoring changes: active space differs from watcher space`);
+        return {};
+      }
+      if (changedPaths.length === 0) return {};
+
+      // Re-check armed state - Listen may have armed
+      if (state.armed) {
+        console.log(`[file-watcher] Deferring: Listen armed at start`);
+        return { abortedPaths: changedPaths };
+      }
+
+      const { parseFileContent, shouldSkipDirectory } = await import("@/lib/repo/folder");
+      const pathSet = new Set(changedPaths);
+
+      // Track which paths we successfully read vs which are deleted/missing/skipped
+      const updatedFiles: Array<{ path: string; content: string; language: string }> = [];
+      const deletedPaths = new Set(changedPaths);
+      const skippedPaths: string[] = [];
+
+      const readFile = async (
+        dir: { name: string; values: () => AsyncIterable<{ kind: string; name: string; getFile?: () => Promise<File>; values?: () => AsyncIterable<unknown> }> },
+        prefix: string,
+      ): Promise<void> => {
+        for await (const entry of dir.values()) {
+          const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+          if (entry.kind === "directory" && entry.values) {
+            // Skip vendor/build directories
+            if (shouldSkipDirectory(path)) continue;
+            await readFile(entry as typeof dir, path);
+          } else if (entry.kind === "file" && entry.getFile && pathSet.has(path)) {
+            try {
+              const file = await entry.getFile();
+              // File exists - remove from deleted set
+              deletedPaths.delete(path);
+
+              // Use the shared per-file loader (handles office, csv, ipynb, text, skip rules)
+              const result = await parseFileContent(path, file);
+
+              if (result.ok) {
+                updatedFiles.push({ path, content: result.content, language: result.language });
+              } else {
+                // File is now skipped (empty, oversized, skip rule, binary, etc.)
+                skippedPaths.push(path);
+              }
+            } catch (error) {
+              // NotFoundError or other read error - treat as deleted (keep in deletedPaths)
+              if (error instanceof DOMException && error.name === "NotFoundError") {
+                // Keep in deletedPaths (already there by default)
+              } else {
+                console.warn(`[file-watcher] Failed to read ${path}:`, error);
+                // Don't delete on other errors - remove from deletedPaths to avoid accidental deletion
+                deletedPaths.delete(path);
+              }
+            }
+          }
+        }
+      };
+
+      try {
+        await readFile(handle as Parameters<typeof readFile>[0], "");
+      } catch (error) {
+        console.warn("[file-watcher] Failed to scan directory:", error);
+        return { abortedPaths: changedPaths, reason: "not-ready" as const };
+      }
+
+      // === Re-read state after async file read ===
+      // Space may have switched, context may have changed, folder may have reloaded
+      const currentState = get();
+
+      // Abort if context not ready after read (requeue for retry)
+      if (currentState.contextStatus !== "ready") {
+        console.log(`[file-watcher] Aborting: context not ready after read`);
+        return { abortedPaths: changedPaths, reason: "not-ready" as const };
+      }
+
+      // Abort if space switched after read (drop paths - wrong space)
+      if (boundSpaceId && currentState.activeSpaceId !== boundSpaceId) {
+        console.log(`[file-watcher] Aborting: space switched during read (dropping paths)`);
+        return {};
+      }
+
+      // Abort if folder reloaded after read (drop paths - stale handle)
+      if (currentState.watcherHandle !== handle) {
+        console.log(`[file-watcher] Aborting: folder reloaded during read (dropping paths)`);
+        return {};
+      }
+
+      // Abort if armed after read (requeue for retry)
+      if (currentState.armed) {
+        console.log(`[file-watcher] Aborting: Listen armed after read`);
+        return { abortedPaths: changedPaths };
+      }
+
+      // Use CURRENT pack/chunks, not stale pre-read copies
+      const existingPathsInPack = new Set(currentState.pack.files.map((f) => f.path));
+
+      // Paths that were in the pack but are now skipped must be removed
+      const nowSkippedButWasInPack = skippedPaths.filter((p) => existingPathsInPack.has(p));
+
+      const hasUpdates = updatedFiles.length > 0;
+      const hasDeletes = deletedPaths.size > 0;
+      const hasSkippedRemovals = nowSkippedButWasInPack.length > 0;
+
+      if (!hasUpdates && !hasDeletes && !hasSkippedRemovals) {
+        if (skippedPaths.length > 0) {
+          console.log(`[file-watcher] Skipped ${skippedPaths.length} file(s): ${skippedPaths.slice(0, 3).join(", ")}${skippedPaths.length > 3 ? "..." : ""}`);
+        }
+        return {};
+      }
+
+      // Pre-import the chunking module BEFORE final checks (no async between final check and set)
+      const { buildChunks, packVocabulary } = await import("@/lib/search/retrieve");
+
+      // === FINAL CHECKS before set() - NO async after this point ===
+      const finalState = get();
+
+      // Abort if context not ready (requeue for retry)
+      if (finalState.contextStatus !== "ready") {
+        console.log(`[file-watcher] Aborting: context not ready before set`);
+        return { abortedPaths: changedPaths, reason: "not-ready" as const };
+      }
+
+      // Abort if space switched (drop paths - wrong space)
+      if (boundSpaceId && finalState.activeSpaceId !== boundSpaceId) {
+        console.log(`[file-watcher] Aborting: space switched before set (dropping paths)`);
+        return {};
+      }
+
+      // Abort if folder reloaded (drop paths - stale handle)
+      if (finalState.watcherHandle !== handle) {
+        console.log(`[file-watcher] Aborting: folder reloaded before set (dropping paths)`);
+        return {};
+      }
+
+      // Abort if armed (requeue for retry)
+      if (finalState.armed) {
+        console.log(`[file-watcher] Aborting: Listen armed before set`);
+        return { abortedPaths: changedPaths };
+      }
+
+      // Build updated pack from CURRENT state (synchronous from here)
+      const updatedPack = { ...finalState.pack };
+      const changedPathsSet = new Set<string>();
+
+      // Paths to remove: deleted + skipped (that were previously in pack)
+      const pathsToRemove = new Set([...deletedPaths, ...nowSkippedButWasInPack]);
+
+      // Start with existing files, excluding deleted/skipped ones
+      updatedPack.files = finalState.pack.files.filter((f) => {
+        if (pathsToRemove.has(f.path)) {
+          changedPathsSet.add(f.path);
+          return false;
+        }
+        return true;
+      });
+
+      // Update or add files
+      const finalExistingPaths = new Set(finalState.pack.files.map((f) => f.path));
+      const pathToIndex = new Map(updatedPack.files.map((f, i) => [f.path, i]));
+      for (const { path, content, language } of updatedFiles) {
+        changedPathsSet.add(path);
+        const idx = pathToIndex.get(path);
+        if (idx !== undefined) {
+          updatedPack.files[idx] = { ...updatedPack.files[idx], content, language };
+        } else if (!finalExistingPaths.has(path)) {
+          // New file
+          updatedPack.files.push({ path, content, language });
+        }
+      }
+
+      // Keep unchanged chunks from CURRENT state, rebuild only changed ones
+      const unchangedChunks = finalState.chunks.filter((chunk) => !changedPathsSet.has(chunk.path));
+      const changedFilesForChunks = updatedPack.files.filter((f) => changedPathsSet.has(f.path));
+      const newChunksForChanged = changedFilesForChunks.length > 0
+        ? buildChunks({ ...updatedPack, files: changedFilesForChunks })
+        : [];
+      const newChunks = [...unchangedChunks, ...newChunksForChanged];
+      const newVocab = packVocabulary(newChunks);
+
+      // Update state (synchronous)
+      set({
+        pack: updatedPack,
+        chunks: newChunks,
+        vocab: newVocab,
+      });
+
+      // Start warming the new chunks
+      startSearchWarm(newChunks);
+
+      const summary: string[] = [];
+      if (updatedFiles.length > 0) summary.push(`${updatedFiles.length} updated`);
+      if (deletedPaths.size > 0) summary.push(`${deletedPaths.size} removed`);
+      if (nowSkippedButWasInPack.length > 0) summary.push(`${nowSkippedButWasInPack.length} now-skipped`);
+      if (skippedPaths.length > nowSkippedButWasInPack.length) {
+        summary.push(`${skippedPaths.length - nowSkippedButWasInPack.length} skipped`);
+      }
+      console.log(`[file-watcher] Re-indexed: ${summary.join(", ")}`);
+      return {};
+    }
+  })(),
   arm: () => {
     playTimeouts.splice(0).forEach((id) => window.clearTimeout(id));
     set({ armed: true, listening: true, playing: false, listenError: null, listenBlocked: null });

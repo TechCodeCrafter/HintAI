@@ -56,6 +56,7 @@ const TIER_LABELS: Record<AnswerTier, string> = {
 };
 
 const FEEDBACK_LABELS: Record<FeedbackFlightRecord["reason"], string> = {
+  helped: "Helped",
   "wrong-answer": "Wrong answer",
   "too-slow": "Too slow",
   "wrong-source": "Wrong source",
