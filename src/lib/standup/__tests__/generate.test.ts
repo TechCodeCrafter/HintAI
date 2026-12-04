@@ -7,8 +7,11 @@ import {
   parseAuthor,
   extractUniqueAuthors,
   notesFromLast24Hours,
+  notesFromSameDay,
   notesHaveTodayContent,
   notesHaveBlockerContent,
+  extractTodayQuote,
+  extractBlockerQuote,
   enforceNoInvention,
   extractTokens,
   hasTokenOverlap,
@@ -281,9 +284,11 @@ test("enforceNoInvention parses labeled lines by label not position", () => {
   const lines = result.split("\n");
 
   assert.equal(lines.length, 3);
-  assert.equal(lines[0], "Fixed auth bug");
-  assert.ok(lines[1].includes("Review PRs"));
-  assert.ok(lines[2].includes("Waiting on design"));
+  // All three lines are now labeled consistently
+  assert.ok(lines[0].startsWith("Yesterday:"), "line 1 should have Yesterday label");
+  assert.ok(lines[0].includes("Fixed auth bug"));
+  assert.ok(lines[1].startsWith("Today:"), "line 2 should have Today label");
+  assert.ok(lines[2].startsWith("Blockers:"), "line 3 should have Blockers label");
 });
 
 test("enforceNoInvention replaces line 2 with placeholder when no today content", () => {
@@ -304,23 +309,22 @@ test("enforceNoInvention replaces line 3 with placeholder when no blocker conten
   assert.equal(lines[2], "Blockers: …");
 });
 
-test("enforceNoInvention pads short output to 3 lines", () => {
+test("enforceNoInvention pads short output to 3 lines with consistent labels", () => {
   const model = "I worked on the API.";
   const result = enforceNoInvention(model, false, false);
   const lines = result.split("\n");
 
   assert.equal(lines.length, 3);
+  assert.ok(lines[0].startsWith("Yesterday:"), "line 1 should have Yesterday label");
   assert.equal(lines[1], "Today: …");
   assert.equal(lines[2], "Blockers: …");
 });
 
-test("enforceNoInvention with input validates token overlap at 70%", () => {
+test("enforceNoInvention with input uses verbatim note quote for Today", () => {
   const commits = [makeCommit({ sha: "1", message: "feat: add authentication module" })];
-  const notes = [{ content: "Review API changes today", createdAt: now }];
+  const notes = [{ content: "Will review API changes today", createdAt: now }];
 
-  // "authentication module" has 100% overlap with commit
-  // "API changes" has 100% overlap with note
-  const model = "Yesterday: authentication module\nToday: API changes\nBlockers: …";
+  const model = "Yesterday: authentication module\nToday: something else\nBlockers: …";
   const result = enforceNoInvention(model, true, false, {
     commits,
     notes,
@@ -330,8 +334,9 @@ test("enforceNoInvention with input validates token overlap at 70%", () => {
   const lines = result.split("\n");
 
   assert.equal(lines.length, 3);
-  assert.ok(lines[0].includes("authentication"));
-  assert.ok(lines[1].includes("API") || lines[1].includes("changes"));
+  assert.ok(lines[0].includes("authentication"), "line 1 should have commit content");
+  // Today line should quote the note verbatim, not model paraphrase
+  assert.ok(lines[1].includes("Will review API changes today"), "Today should quote note verbatim");
   assert.equal(lines[2], "Blockers: …");
 });
 
@@ -349,17 +354,20 @@ test("enforceNoInvention falls back to commit subjects when no overlap", () => {
   const lines = result.split("\n");
 
   assert.equal(lines.length, 3);
+  assert.ok(lines[0].startsWith("Yesterday:"), "should have Yesterday label");
   assert.ok(lines[0].includes("feat: add authentication module"));
 });
 
-test("enforceNoInvention outputs exactly 3 lines with Today/Blockers labels", () => {
+test("enforceNoInvention outputs exactly 3 lines with consistent labels", () => {
   const model = "Line 1.\nLine 2.\nLine 3.\nLine 4.";
   const result = enforceNoInvention(model, true, true);
   const lines = result.split("\n");
 
   assert.equal(lines.length, 3);
-  assert.ok(lines[1].startsWith("Today:"));
-  assert.ok(lines[2].startsWith("Blockers:"));
+  // All three lines labeled consistently
+  assert.ok(lines[0].startsWith("Yesterday:"), "line 1 should have Yesterday label");
+  assert.ok(lines[1].startsWith("Today:"), "line 2 should have Today label");
+  assert.ok(lines[2].startsWith("Blockers:"), "line 3 should have Blockers label");
 });
 
 test("enforceNoInvention empty line 1 with commits -> commitSubjectsFallback, not 'No commits'", () => {
@@ -400,11 +408,10 @@ test("enforceNoInvention rejects 50%-invented line and falls back", () => {
   assert.ok(lines[0].includes("fix: resolve login bug"), "should fall back to commit subjects");
 });
 
-test("enforceNoInvention parses model with required labels", () => {
+test("enforceNoInvention with consistent labels on all three lines", () => {
   const commits = [makeCommit({ sha: "1", message: "feat: add authentication" })];
   const notes = [{ content: "Planning to review code today", createdAt: now }];
 
-  // Model now outputs with labels as required by prompt
   const model = "Yesterday: authentication feature\nToday: review code\nBlockers: …";
   const result = enforceNoInvention(model, true, false, {
     commits,
@@ -415,8 +422,92 @@ test("enforceNoInvention parses model with required labels", () => {
   const lines = result.split("\n");
 
   assert.equal(lines.length, 3);
-  // Labels stripped for line 1, kept for Today/Blockers
-  assert.ok(!lines[0].startsWith("Yesterday:"), "Yesterday label stripped for display");
-  assert.ok(lines[1].startsWith("Today:"), "Today label kept");
-  assert.ok(lines[2].startsWith("Blockers:"), "Blockers label kept");
+  // All three lines have labels for consistency
+  assert.ok(lines[0].startsWith("Yesterday:"), "Yesterday label present");
+  assert.ok(lines[1].startsWith("Today:"), "Today label present");
+  assert.ok(lines[2].startsWith("Blockers:"), "Blockers label present");
+});
+
+test("notesFromSameDay filters notes to the same calendar day", () => {
+  const targetDate = new Date(2024, 2, 15, 12, 0); // March 15, 2024, noon
+  const notes = [
+    { content: "Same day morning", createdAt: new Date(2024, 2, 15, 8, 0).getTime() },
+    { content: "Same day evening", createdAt: new Date(2024, 2, 15, 20, 0).getTime() },
+    { content: "Previous day", createdAt: new Date(2024, 2, 14, 15, 0).getTime() },
+    { content: "Next day", createdAt: new Date(2024, 2, 16, 10, 0).getTime() },
+  ];
+
+  const sameDayNotes = notesFromSameDay(notes, targetDate);
+
+  assert.equal(sameDayNotes.length, 2);
+  assert.ok(sameDayNotes.some((n) => n.content === "Same day morning"));
+  assert.ok(sameDayNotes.some((n) => n.content === "Same day evening"));
+});
+
+test("notesFromSameDay returns empty for undefined input", () => {
+  const result = notesFromSameDay(undefined, new Date());
+  assert.deepEqual(result, []);
+});
+
+test("extractTodayQuote returns verbatim note text with today keywords", () => {
+  const notes = [
+    { content: "Fixed a bug yesterday", createdAt: now },
+    { content: "Will deploy to production today", createdAt: now },
+  ];
+  const quote = extractTodayQuote(notes);
+  assert.equal(quote, "Will deploy to production today");
+});
+
+test("extractTodayQuote returns null when no today keywords", () => {
+  const notes = [
+    { content: "Fixed a bug", createdAt: now },
+    { content: "Reviewed the code", createdAt: now },
+  ];
+  const quote = extractTodayQuote(notes);
+  assert.equal(quote, null);
+});
+
+test("extractTodayQuote trims long notes to 100 chars", () => {
+  const longContent = "Today I need to work on " + "a".repeat(150);
+  const notes = [{ content: longContent, createdAt: now }];
+  const quote = extractTodayQuote(notes);
+  assert.ok(quote);
+  assert.ok(quote.length <= 100);
+  assert.ok(quote.endsWith("..."));
+});
+
+test("extractBlockerQuote returns verbatim note text with blocker keywords", () => {
+  const notes = [
+    { content: "Everything is fine", createdAt: now },
+    { content: "Blocked on API access from infra team", createdAt: now },
+  ];
+  const quote = extractBlockerQuote(notes);
+  assert.equal(quote, "Blocked on API access from infra team");
+});
+
+test("extractBlockerQuote returns null when no blocker keywords", () => {
+  const notes = [
+    { content: "Fixed a bug", createdAt: now },
+    { content: "Reviewed the code", createdAt: now },
+  ];
+  const quote = extractBlockerQuote(notes);
+  assert.equal(quote, null);
+});
+
+test("enforceNoInvention uses verbatim blocker quote", () => {
+  const commits = [makeCommit({ sha: "1", message: "feat: add feature" })];
+  const notes = [{ content: "Stuck on deployment pipeline issue", createdAt: now }];
+
+  const model = "Yesterday: feature\nToday: …\nBlockers: Some paraphrased blocker";
+  const result = enforceNoInvention(model, false, true, {
+    commits,
+    notes,
+    hasTodayContent: false,
+    hasBlockerContent: true,
+  });
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  // Blockers line should quote note verbatim
+  assert.ok(lines[2].includes("Stuck on deployment pipeline issue"), "should quote blocker verbatim");
 });

@@ -41,18 +41,40 @@ function formatActivityLogEntry(entry: { content: string; createdAt: number }): 
   return `- [${time}] ${entry.content.slice(0, 200)}`;
 }
 
+const TODAY_KEYWORDS = /\b(today|tomorrow|next|plan|planning|will|going to|need to|todo|to-do|to do)\b/i;
+const BLOCKER_KEYWORDS = /\b(block|stuck|wait|issue|problem|question|help|blocker|blocked|unclear)\b/i;
+
 /** Check if notes mention today/plans/next steps */
 export function notesHaveTodayContent(notes: StandupInput["activityLogEntries"]): boolean {
   if (!notes || notes.length === 0) return false;
-  const keywords = /\b(today|tomorrow|next|plan|planning|will|going to|need to|todo|to-do|to do)\b/i;
-  return notes.some((note) => keywords.test(note.content));
+  return notes.some((note) => TODAY_KEYWORDS.test(note.content));
 }
 
 /** Check if notes mention blockers/issues/questions */
 export function notesHaveBlockerContent(notes: StandupInput["activityLogEntries"]): boolean {
   if (!notes || notes.length === 0) return false;
-  const keywords = /\b(block|stuck|wait|issue|problem|question|help|blocker|blocked|unclear)\b/i;
-  return notes.some((note) => keywords.test(note.content));
+  return notes.some((note) => BLOCKER_KEYWORDS.test(note.content));
+}
+
+/** Extract first note containing today/plan keywords, trimmed to first sentence or 100 chars. */
+export function extractTodayQuote(notes: Array<{ content: string; createdAt: number }>): string | null {
+  const note = notes.find((n) => TODAY_KEYWORDS.test(n.content));
+  if (!note) return null;
+  return trimQuote(note.content);
+}
+
+/** Extract first note containing blocker keywords, trimmed to first sentence or 100 chars. */
+export function extractBlockerQuote(notes: Array<{ content: string; createdAt: number }>): string | null {
+  const note = notes.find((n) => BLOCKER_KEYWORDS.test(n.content));
+  if (!note) return null;
+  return trimQuote(note.content);
+}
+
+/** Trim a note to first sentence or 100 chars, whichever is shorter. */
+function trimQuote(text: string): string {
+  const firstSentence = text.split(/[.!?]\s/)[0];
+  const trimmed = firstSentence.length > 100 ? firstSentence.slice(0, 97) + "..." : firstSentence;
+  return trimmed.trim();
 }
 
 function buildPrompt(
@@ -147,7 +169,8 @@ export type ValidateInput = {
 /**
  * Post-check: parse model output by labels (Yesterday/Today/Blockers),
  * verify content references only source material, replace invalid lines with placeholders.
- * Strips labels for display (labels required from model for reliable parsing).
+ * For Today/Blockers, prefer verbatim note quotes over model paraphrase.
+ * Consistent labels: all three lines labeled (Yesterday/Today/Blockers).
  */
 export function enforceNoInvention(
   text: string,
@@ -189,12 +212,19 @@ export function enforceNoInvention(
         : "";
     }
 
-    // Lines 2/3: placeholder if no content keywords or no overlap
-    if (!hasTodayContent || (line2 && !hasTokenOverlap(line2, noteTexts))) {
+    // Lines 2/3: prefer verbatim note quote over model paraphrase
+    // Placeholder if no content keywords present
+    if (hasTodayContent) {
+      const quote = extractTodayQuote(input.notes);
+      line2 = quote ?? "…";
+    } else {
       line2 = "…";
     }
 
-    if (!hasBlockerContent || (line3 && !hasTokenOverlap(line3, noteTexts))) {
+    if (hasBlockerContent) {
+      const quote = extractBlockerQuote(input.notes);
+      line3 = quote ?? "…";
+    } else {
       line3 = "…";
     }
   } else {
@@ -217,7 +247,8 @@ export function enforceNoInvention(
   if (!line2) line2 = "…";
   if (!line3) line3 = "…";
 
-  return `${line1}\nToday: ${line2}\nBlockers: ${line3}`;
+  // Consistent labels: all three lines labeled
+  return `Yesterday: ${line1}\nToday: ${line2}\nBlockers: ${line3}`;
 }
 
 /**
@@ -292,6 +323,22 @@ export function notesFromLast24Hours(
 }
 
 /**
+ * Filter activity log entries to the same calendar day as the given date.
+ * Used when "most recent day" mode is active to match notes to commits.
+ */
+export function notesFromSameDay(
+  entries: StandupInput["activityLogEntries"],
+  targetDate: Date,
+): NonNullable<StandupInput["activityLogEntries"]> {
+  if (!entries) return [];
+  const dayStart = new Date(targetDate);
+  dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayEnd.getDate() + 1);
+  return entries.filter((entry) => entry.createdAt >= dayStart.getTime() && entry.createdAt < dayEnd.getTime());
+}
+
+/**
  * Find the most recent day with commits and return those commits.
  */
 export function commitsFromMostRecentDay(commits: RepoCommit[]): { commits: RepoCommit[]; date: Date } | null {
@@ -351,14 +398,17 @@ export async function generateStandup(
   const authorCommits = filterCommitsByAuthor(input.commits, author, input.matchByEmail);
 
   let filteredCommits: RepoCommit[];
+  let filteredNotes: NonNullable<StandupInput["activityLogEntries"]>;
+
   if (options?.useMostRecentDay) {
     const result = commitsFromMostRecentDay(authorCommits);
     filteredCommits = result?.commits ?? [];
+    // Filter notes to the same day as commits
+    filteredNotes = result ? notesFromSameDay(input.activityLogEntries, result.date) : [];
   } else {
     filteredCommits = commitsFromLast24Hours(authorCommits, now);
+    filteredNotes = notesFromLast24Hours(input.activityLogEntries, now);
   }
-
-  const filteredNotes = notesFromLast24Hours(input.activityLogEntries, now);
 
   if (filteredCommits.length === 0 && filteredNotes.length === 0) {
     return {
