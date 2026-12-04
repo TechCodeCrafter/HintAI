@@ -128,11 +128,19 @@ export type RouteSearchOpts = GenerateOpts & {
    */
   intent?: QuestionIntent;
   /**
-   * True for a live meeting. When live, the route is pure cite-or-silence:
-   * Tier 2 (general reasoning) is never attempted. This prevents the room
-   * from hearing uncited general knowledge during a meeting.
+   * Opt-in for Tier 2 general reasoning. Like `intent`, this is an opt-in
+   * signal from the typed path: the caller has decided this question may
+   * benefit from reasoning if retrieval is weak.
+   *
+   * When false or absent, the route is pure cite-or-silence: Tier 2 is never
+   * attempted. The default is cite-or-silence; only a caller that passes
+   * `allowReasoning: true` can get a Tier 2 answer.
+   *
+   * Live meetings typically pass `allowReasoning: false` to stay pure
+   * cite-or-silence. A user setting can override this for users who want
+   * reasoning during live meetings.
    */
-  live?: boolean;
+  allowReasoning?: boolean;
 };
 
 function noteError(first: string | undefined, result: AnswerResult): string | undefined {
@@ -427,6 +435,41 @@ async function routeStages(
   };
 
   const failFast = failFastCause(query, hits);
+  
+  // Tier 2 early check: if retrieval failed but this is a general question
+  // and reasoning is allowed, try Tier 2 instead of failing silently.
+  // This runs before the main fail-fast because Tier 2 is specifically for
+  // questions where retrieval found nothing useful.
+  if (failFast && opts?.allowReasoning && !opts?.localOnly && shouldTryTier2(query, hits)) {
+    const tier2Start = performance.now();
+    const reasoned = await generateReasonedAnswer(query, t0, {
+      modelId: opts?.modelId,
+      maxTokens: opts?.maxTokens ?? 300,
+      ask: opts?.ask,
+    });
+    if (reasoned.ok) {
+      const tier2Ms = Math.round(performance.now() - tier2Start);
+      return {
+        consumeQuota: true,
+        tier: "reasoned",
+        latency: latencyOf(t0, retrieveMs, reasoned.timing, {
+          ...routeStages(),
+          tier2Ms,
+        }),
+        card: {
+          say: reasoned.answer.say,
+          citations: [],
+          query,
+          latencyMs: reasoned.answer.latencyMs,
+          source: reasoned.answer.modelName ?? "reasoning",
+          answerMode: "reasoned",
+          usedEvidence: false,
+        },
+      };
+    }
+    // Tier 2 failed, continue to normal fail-fast
+  }
+  
   if (failFast) return silence(failFast);
 
   // The offline composer's answer, when it has one. Used as the last resort
@@ -607,7 +650,12 @@ async function routeStages(
   const local = localFallback();
   if (local) return local;
 
-  if (!opts?.live && !opts?.localOnly && shouldTryTier2(query, hits, Boolean(opts?.live))) {
+  // Tier 2 general reasoning: opt-in via allowReasoning (like intent for explain-code).
+  // Only attempted when:
+  // 1. Caller opts in (allowReasoning: true)
+  // 2. Not localOnly (we're allowed to call a model)
+  // 3. Query/hits pass shouldTryTier2 checks (not about files, weak retrieval)
+  if (opts?.allowReasoning && !opts?.localOnly && shouldTryTier2(query, hits)) {
     const tier2Start = performance.now();
     const reasoned = await generateReasonedAnswer(query, t0, {
       modelId: opts?.modelId,

@@ -245,3 +245,153 @@ test("failed LLM answers do not consume quota", async () => {
   assert.equal(silent.consumeQuota, false);
   assert.equal(silent.card.say, null);
 });
+
+// Tier 2 general reasoning tests
+
+test("Tier 2 reasoning triggers for general questions with weak retrieval when allowReasoning is true", async () => {
+  const weakHits = retrieve("What is the best approach?", chunks).slice(0, 1).map((hit) => ({
+    ...hit,
+    score: 1,
+  }));
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("What is the best approach for system design?", weakHits, 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "That depends on your constraints. Consider starting with a monolith, then extract services as you identify boundaries. The key tradeoff is between initial simplicity and future flexibility." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.ok(reasoningCalled, "reasoning policy should be called");
+  assert.equal(routed.tier, "reasoned");
+  assert.equal(routed.consumeQuota, true);
+  assert.equal(routed.card.answerMode, "reasoned");
+  assert.ok(routed.card.say);
+  assert.deepEqual(routed.card.citations, []);
+  assert.equal(routed.card.usedEvidence, false);
+});
+
+test("Tier 2 reasoning does NOT trigger when allowReasoning is false", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("What is the best approach for system design?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: false,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Some advice here." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "reasoning policy should NOT be called when allowReasoning is false");
+  assert.equal(routed.tier, "silent");
+  assert.equal(routed.consumeQuota, false);
+});
+
+test("Tier 2 reasoning does NOT trigger when allowReasoning is omitted (default cite-or-silence)", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("What is the best approach for system design?", [], 0, {
+    pack: NORTHSTAR,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Some advice here." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "reasoning policy should NOT be called when allowReasoning is omitted");
+  assert.equal(routed.tier, "silent");
+});
+
+test("Tier 2 reasoning does NOT trigger for file questions even with allowReasoning", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("What does the retry function do?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "It retries things." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called for file-specific questions");
+  assert.equal(routed.tier, "silent");
+});
+
+test("Tier 2 reasoning does NOT trigger when retrieval is strong even with allowReasoning", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("What is the best approach?", retryHits, 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Some advice here." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called when retrieval is strong");
+  // Should fall back to localCard since we have strong hits
+  assert.ok(routed.tier === "localCard" || routed.tier === "silent");
+});
+
+test("Tier 2 uses reasoning policy with dedicated system prompt (not grounded prompt)", async () => {
+  let policyUsed: string | undefined;
+  const routed = await routeSearchAnswer("How should I think about caching?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      policyUsed = payload.policy;
+      if (payload.policy === "reasoning") {
+        return { text: "Caching is a tradeoff between memory and latency. Start by measuring what's slow." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(policyUsed, "reasoning", "should use reasoning policy");
+  assert.equal(routed.tier, "reasoned");
+  assert.ok(routed.card.say);
+});
+
+test("Tier 2 consumes quota (documents that reasoned answers cost model calls)", async () => {
+  const routed = await routeSearchAnswer("What patterns work best for distributed systems?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        return { text: "Event sourcing and CQRS are popular, but start simple with a message queue." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(routed.tier, "reasoned");
+  assert.equal(routed.consumeQuota, true, "reasoned answers consume quota because they make an LLM call");
+});
+
+test("Tier 1 (local card) wins over Tier 2 when files have the answer", async () => {
+  // The retry question has strong hits that localCard can answer
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("Why does that retry three times?", retryHits, 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Retrying is common for reliability." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "Tier 1 should handle this, not Tier 2");
+  assert.equal(routed.tier, "localCard");
+  assert.ok(routed.card.say);
+  assert.ok(routed.card.citations.length > 0, "Tier 1 provides citations");
+});

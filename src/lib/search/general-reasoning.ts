@@ -2,7 +2,7 @@
  * Tier 2 general reasoning for questions where retrieval found no strong evidence.
  *
  * This path only triggers when:
- * 1. The question is typed (not live meeting)
+ * 1. Caller opts in via `allowReasoning` (like `intent` for explain-code)
  * 2. Retrieval confidence is low (weak or no matches)
  * 3. The question is not explicitly about the loaded files
  *
@@ -13,6 +13,10 @@
  * - Uses a conversational senior-engineer voice: concede the other person's
  *   point first, give 2-3 alternatives with tradeoffs, end with a recommendation.
  *   Prose only, no bullets, no 'Great question', no AI-sounding language.
+ *
+ * Quota: Tier 2 answers DO consume model quota because they make an LLM call.
+ * Unlike Tier 1 cite-or-silence which can answer entirely from the local
+ * composer, Tier 2 always requires a model call.
  */
 
 import { getDefaultModel, getModelById } from "../ai/models.ts";
@@ -22,23 +26,9 @@ import type { GenerateOpts, AnswerResult, AnswerTiming } from "./generate-answer
 import { FAST_PATH_MIN_SCORE } from "./answer-fast-path.ts";
 import { contentWords } from "./spoken.ts";
 
-const TIER2_SYSTEM_PROMPT = `You are a senior engineer having a conversation with a colleague.
-
-Style requirements (CRITICAL - follow exactly):
-- Start by conceding or acknowledging the other person's perspective or the complexity of their question
-- Provide 2-3 alternatives or approaches with brief tradeoffs for each
-- End with a clear recommendation
-- Write in prose paragraphs only - absolutely no bullet points, numbered lists, or markdown formatting
-- Never say "Great question" or similar AI pleasantries
-- Use a natural, conversational tone like you're talking to a peer over coffee
-- Be direct and specific, not vague or hedging
-- Keep it brief - 3-5 sentences total
-
-You are NOT answering from any loaded files or documentation. This is general reasoning and advice based on common engineering knowledge and best practices.`;
-
 const TIER2_USER_PROMPT = (query: string) => `Question: "${query}"
 
-Provide a thoughtful answer as a senior engineer would to a colleague. Remember: conversational prose only, no lists, no markdown, acknowledge their question first, then alternatives with tradeoffs, then your recommendation.`;
+Provide a thoughtful answer as a senior engineer would to a colleague.`;
 
 export type ReasoningResult =
   | { ok: true; answer: { say: string; answerMode: AnswerMode; latencyMs: number; modelName?: string }; timing: AnswerTiming }
@@ -84,17 +74,34 @@ function computeOverlapRatio(query: string, hits: Hit[]): number {
   return maxOverlap / queryWords.size;
 }
 
-export function shouldTryTier2(query: string, hits: Hit[], live: boolean): boolean {
-  if (live) return false;
+/**
+ * Whether Tier 2 reasoning should be attempted for this query.
+ * The caller must already have opted in via `allowReasoning`; this function
+ * only checks retrieval quality and query type.
+ */
+export function shouldTryTier2(query: string, hits: Hit[]): boolean {
+  // Questions explicitly about the loaded files stay in cite-or-silence
   if (isExplicitlyAboutFiles(query)) return false;
 
+  // Strong retrieval means Tier 1 should handle it
   const topScore = hits[0]?.score ?? 0;
   if (topScore >= TIER2_MIN_RETRIEVAL_SCORE) return false;
 
+  // Good word overlap suggests the files are relevant
   const overlapRatio = computeOverlapRatio(query, hits);
   if (overlapRatio >= TIER2_MIN_OVERLAP_RATIO) return false;
 
   return true;
+}
+
+async function defaultAsk(
+  prompt: string,
+  modelId: string,
+  maxTokens?: number,
+): Promise<{ text: string | null; reason?: string; modelName?: string }> {
+  const { completeSynthesis } = await import("@/lib/ai/cardsmith");
+  const { readClientKeys } = await import("@/lib/ai/client-keys");
+  return completeSynthesis({ data: { prompt, modelId, maxTokens, keys: readClientKeys(), policy: "reasoning" } });
 }
 
 export async function generateReasonedAnswer(
@@ -107,20 +114,20 @@ export async function generateReasonedAnswer(
     return { ok: false, reason: "error", message: "No model available" };
   }
 
-  const ask = opts?.ask;
-  if (!ask) {
-    return { ok: false, reason: "error", message: "No ask function provided" };
-  }
-
   const llmStart = performance.now();
   try {
-    const response = await ask({
-      query,
-      prompt: TIER2_USER_PROMPT(query),
-      modelId: model.id,
-      maxTokens: opts?.maxTokens ?? 300,
-      policy: "synthesize",
-    });
+    // Use "reasoning" policy which has its own system prompt in synthesis-client.ts
+    // that is NOT wrapped in the grounded/evidence prompt.
+    const prompt = TIER2_USER_PROMPT(query);
+    const response = opts?.ask
+      ? await opts.ask({
+          query,
+          prompt,
+          modelId: model.id,
+          maxTokens: opts?.maxTokens ?? 300,
+          policy: "reasoning",
+        })
+      : await defaultAsk(prompt, model.id, opts?.maxTokens ?? 300);
 
     const llmMs = Math.round(performance.now() - llmStart);
 
