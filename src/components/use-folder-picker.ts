@@ -8,6 +8,7 @@ import {
   type SkippedFile,
 } from "@/lib/repo/folder";
 import { canPickDirectory, pickFolderScan } from "@/lib/repo/pick-folder";
+import { setWatcherHandle } from "@/lib/watcher/use-file-watcher";
 
 export function useFolderPicker() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -37,6 +38,8 @@ export function useFolderPicker() {
       if (result.status === "picked") {
         setCapped(false);
         setScan(result.scan);
+        // Store the handle for the file watcher
+        setWatcherHandle(result.handle);
         return;
       }
     }

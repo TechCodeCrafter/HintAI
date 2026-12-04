@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FileCode2,
   FileText,
   FolderGit2,
@@ -95,6 +96,7 @@ import { CodeHeavyHint } from "@/components/code-heavy-hint";
 import { IndexSummaryNote } from "@/components/index-summary-note";
 import { SourceFileList } from "@/components/source-file-list";
 import { useIndexedFileCount } from "@/components/use-indexed-file-count";
+import { useFileWatcher, getWatcherHandle } from "@/lib/watcher/use-file-watcher";
 
 type MobilePane = "repo" | "room" | "card";
 
@@ -137,6 +139,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const answerHistory = useMeetHint((s) => s.answerHistory);
   const { ready: vaultReady } = useAccountVaultReady();
   const folderPicker = useFolderPicker();
+  const fileWatcher = useFileWatcher();
   const filesRef = useRef<HTMLInputElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);
   const lastQuery = useRef<string | null>(null);
@@ -444,6 +447,22 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
               />
               <span className="hidden lg:inline">Auto answer</span>
             </Button>
+            {getWatcherHandle() ? (
+              <Button
+                variant="quiet"
+                size="sm"
+                data-testid="watcher-toggle"
+                aria-pressed={fileWatcher.enabled}
+                aria-label={fileWatcher.enabled ? "File watcher on" : "File watcher off"}
+                title="Auto re-index when files change"
+                disabled={!searchReady}
+                className={fileWatcher.enabled ? "border-transparent bg-accent-soft text-fg" : undefined}
+                onClick={fileWatcher.toggle}
+              >
+                <Eye className="size-4" />
+                <span className="hidden lg:inline">Watch</span>
+              </Button>
+            ) : null}
             <Button
               variant="quiet"
               size="sm"

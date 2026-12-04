@@ -15,9 +15,11 @@ export function canPickDirectory(): boolean {
  * the dialog; "unavailable" means the picker refused to open or could not be
  * read (embedded frame, policy, permission), so the caller should fall back to
  * the plain folder input instead of doing nothing.
+ *
+ * When "picked", the handle is exposed for the file watcher to use.
  */
 export type FolderPickResult =
-  | { status: "picked"; scan: FolderScan }
+  | { status: "picked"; scan: FolderScan; handle: DirectoryLike }
   | { status: "cancelled" }
   | { status: "unavailable" };
 
@@ -32,7 +34,7 @@ export async function pickFolderScan(): Promise<FolderPickResult> {
     return { status: "unavailable" };
   }
   try {
-    return { status: "picked", scan: await scanDirectoryHandle(handle) };
+    return { status: "picked", scan: await scanDirectoryHandle(handle), handle };
   } catch {
     return { status: "unavailable" };
   }
