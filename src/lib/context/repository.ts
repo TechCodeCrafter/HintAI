@@ -2,7 +2,7 @@ import type { NormalizedDocument } from "../document/types.ts";
 import type { IndexedChunk } from "../repo/types.ts";
 import type { IndexedSourceRecord } from "./index-types.ts";
 import type { PdfParsePatch } from "./source-write.ts";
-import type { SpaceRecord } from "./space-types.ts";
+import type { SpaceRecord, SpaceSettings } from "./space-types.ts";
 import type { ContextKind, ContextRecord, RepoBundleInput, SourceDraft, StoredSource, UpsertDraft } from "./types.ts";
 
 export type CreateContextInput = {
@@ -29,6 +29,7 @@ export type ContextRepository = {
     primaryContextId: string;
     id?: string;
   }): Promise<SpaceRecord>;
+  patchSpaceSettings(spaceId: string, settings: Partial<SpaceSettings>): Promise<SpaceRecord>;
   createContext(input: CreateContextInput): Promise<ContextRecord>;
   patchContext(
     id: string,

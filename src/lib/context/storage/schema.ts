@@ -3,7 +3,7 @@ import { SPACE_SCHEMA_VERSION, type SpaceRecord } from "../space-types.ts";
 import { CONTEXT_SCHEMA_VERSION, type ContextRecord, type StoredSource } from "../types.ts";
 
 export const DATABASE_NAME = "meethint";
-export const DATABASE_VERSION = 7;
+export const DATABASE_VERSION = 8;
 
 export type ContextRow = ContextRecord;
 export type SourceRow = StoredSource;
@@ -26,6 +26,7 @@ export const SOURCE_CHUNK_INDEXES = "id, contextId";
 export const SOURCE_BLOB_INDEXES = "id, contextId, sourceId, contentHash, [sourceId+contentHash], [contextId+sourceId]";
 export const NORMALIZED_DOCUMENT_INDEXES = "id, contextId, sourceId, contentHash, [sourceId+contentHash]";
 export const MEETING_INDEXES = "id, startedAt, endedAt, name";
+export const ACTIVITY_LOG_INDEXES = "id, createdAt, updatedAt, spaceId";
 
 export function newSpaceRecord(input: {
   id: string;

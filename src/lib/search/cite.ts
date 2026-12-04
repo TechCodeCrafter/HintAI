@@ -1,3 +1,4 @@
+import { ACTIVITY_LOG_LABEL, isActivityLogPath } from "../activity-log/index-bridge.ts";
 import type { SpaceMaterialView } from "../context/material-view.ts";
 import { fileInMaterial } from "../context/material-view.ts";
 import type { Citation, DocumentCitation, FileCitation, RepoPack } from "@/lib/repo/types";
@@ -39,6 +40,10 @@ export function citationChipText(cite: Citation): string {
   if (cite.kind === "file") {
     const range = cite.endLine && cite.endLine > cite.line ? `${cite.line}-${cite.endLine}` : `${cite.line}`;
     const coords = `${cite.path}:${range}`;
+    // Activity log entries get a distinct label so users know it's their own note
+    if (isActivityLogPath(cite.path)) {
+      return `${ACTIVITY_LOG_LABEL} · ${coords}`;
+    }
     return cite.displayName ? `${cite.displayName} · ${coords}` : coords;
   }
   if (cite.kind === "document") {

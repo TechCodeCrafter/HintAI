@@ -16,7 +16,7 @@ import {
 } from "./source-write.ts";
 import { upsertRepoBundle as mergeRepoBundle } from "./repo-bundle.ts";
 import { displayNameFromPath, legacyRepoIdentity } from "./source-identity.ts";
-import type { SpaceRecord } from "./space-types.ts";
+import type { SpaceRecord, SpaceSettings } from "./space-types.ts";
 import { SPACE_SCHEMA_VERSION } from "./space-types.ts";
 import { newContextRecord, newSpaceRecord } from "./storage/schema.ts";
 import type { ContextRecord, RepoBundleInput, SourceDraft, StoredSource, UpsertDraft } from "./types.ts";
@@ -98,6 +98,15 @@ export function createMemoryRepository(): MemoryRepository {
       });
       spaces.set(record.id, record);
       return record;
+    },
+
+    async patchSpaceSettings(spaceId, settings) {
+      const existing = spaces.get(spaceId);
+      if (!existing) throw new Error(`Space ${spaceId} not found`);
+      const merged = { ...existing.settings, ...settings };
+      const updated = { ...existing, settings: merged, updatedAt: Date.now() };
+      spaces.set(spaceId, updated);
+      return updated;
     },
 
     async createContext(input) {
