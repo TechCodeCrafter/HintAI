@@ -82,6 +82,7 @@ export type DroppedUtteranceRecord = {
 };
 
 export const FEEDBACK_REASONS = [
+  "helped",
   "wrong-answer",
   "too-slow",
   "wrong-source",

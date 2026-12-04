@@ -19,6 +19,7 @@ const NEGATIVE_REASONS: { id: NegativeFeedbackCategory; label: string }[] = [
   { id: "wrong-answer", label: "Wrong answer" },
   { id: "missing-context", label: "Missing context" },
   { id: "too-vague", label: "Too vague" },
+  { id: "too-slow", label: "Too slow" },
   { id: "other", label: "Other" },
 ];
 
@@ -73,7 +74,7 @@ export function HelpedFeedback({
     if (isFlightRecorder()) {
       recordAnswerFeedback({
         answerId,
-        reason: "other",
+        reason: "helped",
         tier,
         latencyMs,
         result: "useful",

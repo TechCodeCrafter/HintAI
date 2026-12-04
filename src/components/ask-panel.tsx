@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnswerFeedback } from "@/components/answer-feedback";
 import { HelpedFeedback, answerKindFromCard } from "@/components/helped-feedback";
 import { AnswerSay } from "@/components/answer-say";
 import { AnswerModeBadge } from "@/components/answer-mode-control";
@@ -156,17 +155,6 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
             {card.say ? (
               <>
                 <div className="flex items-center justify-end gap-1">
-                  {card.answerId && card.flightTier != null && card.flightLatencyMs != null ? (
-                    <AnswerFeedback
-                      traceId={card.answerId}
-                      answerId={card.answerId}
-                      tier={card.flightTier}
-                      latencyMs={card.flightLatencyMs}
-                      workspaceId={currentWorkspaceId() ?? defaultWorkspaceId()}
-                      spaceId={spaceId}
-                      sourceIds={telemetryFromCard(card).sourceIds}
-                    />
-                  ) : null}
                   {card.answerId && spaceId && card.flightTier != null && card.flightLatencyMs != null ? (
                     <HelpedFeedback
                       answerId={card.answerId}

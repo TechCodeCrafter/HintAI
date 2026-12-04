@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createMemoryFeedbackRepository, setFeedbackRepository } from "../repository.ts";
-import { newFeedbackRecord } from "../types.ts";
+import { newFeedbackRecord, answerKindFromCard } from "../types.ts";
 
 test("FeedbackRepository stores and retrieves feedback by id", async () => {
   const repo = createMemoryFeedbackRepository();
@@ -221,4 +221,55 @@ test("getByAnswerId returns null for wrong space", async () => {
 
   assert.ok(found);
   assert.equal(notFound, null);
+});
+
+// answerKindFromCard tests
+
+test("answerKindFromCard returns 'silent' when card has silence", () => {
+  assert.equal(
+    answerKindFromCard({ say: "text", silence: "no-match", answerMode: "docs" }),
+    "silent"
+  );
+});
+
+test("answerKindFromCard returns 'silent' when card.say is null", () => {
+  assert.equal(
+    answerKindFromCard({ say: null, answerMode: "docs" }),
+    "silent"
+  );
+});
+
+test("answerKindFromCard returns 'cited' for docs mode (exact citations)", () => {
+  assert.equal(
+    answerKindFromCard({ say: "answer text", answerMode: "docs" }),
+    "cited"
+  );
+});
+
+test("answerKindFromCard returns 'reasoned' for explained mode", () => {
+  assert.equal(
+    answerKindFromCard({ say: "answer text", answerMode: "explained" }),
+    "reasoned"
+  );
+});
+
+test("answerKindFromCard returns 'reasoned' for synthesized mode", () => {
+  assert.equal(
+    answerKindFromCard({ say: "answer text", answerMode: "synthesized" }),
+    "reasoned"
+  );
+});
+
+test("answerKindFromCard returns 'reasoned' for generated mode", () => {
+  assert.equal(
+    answerKindFromCard({ say: "answer text", answerMode: "generated" }),
+    "reasoned"
+  );
+});
+
+test("answerKindFromCard returns 'reasoned' when answerMode is undefined (uncited)", () => {
+  assert.equal(
+    answerKindFromCard({ say: "answer text" }),
+    "reasoned"
+  );
 });
