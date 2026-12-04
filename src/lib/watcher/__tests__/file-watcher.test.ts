@@ -148,7 +148,8 @@ test("watcher only watches relevant file extensions", async () => {
     onLog: (log) => logs.push(log.message ?? ""),
   });
 
-  assert.ok(logs.some((l) => l.includes("5 files")));
+  // Should watch ts, tsx, js, py, md, json (6 files), excluding png
+  assert.ok(logs.some((l) => l.includes("6 files")));
 
   watcher.stop();
 });
@@ -229,6 +230,8 @@ test("watcher defers re-index when canSwapPack returns false", async () => {
   // Force a check
   watcher.forceCheck();
   await new Promise((resolve) => setTimeout(resolve, 100));
+  // Wait for the debounce (2000ms) to trigger
+  await new Promise((resolve) => setTimeout(resolve, 2500));
   
   // Should not have re-indexed yet
   assert.equal(reindexCalls.length, 0, "should not re-index while canSwapPack returns false");
@@ -265,4 +268,106 @@ test("watcher getHandle returns the directory handle", async () => {
 
   watcher.stop();
   assert.equal(watcher.getHandle(), null, "handle should be null after stop");
+});
+
+test("watcher detects deleted files", async () => {
+  const watcher = new FileWatcher();
+  const files = [
+    { name: "a.ts", lastModified: 1000, size: 10, content: "const a = 1;" },
+    { name: "b.ts", lastModified: 2000, size: 15, content: "const b = 2;" },
+  ];
+
+  let currentFiles = [...files];
+
+  const dir: DirectoryLike = {
+    name: "test-dir",
+    async *values() {
+      for (const file of currentFiles) {
+        yield {
+          kind: "file" as const,
+          name: file.name,
+          getFile: async () =>
+            new File([file.content], file.name, { lastModified: file.lastModified }),
+        };
+      }
+    },
+  };
+
+  const changedPaths: string[][] = [];
+  await watcher.start(dir, {
+    onChangesDetected: (paths) => changedPaths.push(paths),
+    onReindexTriggered: () => {},
+  });
+
+  // Delete b.ts
+  currentFiles = currentFiles.filter((f) => f.name !== "b.ts");
+
+  watcher.forceCheck();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  // Should have detected b.ts as changed (deleted)
+  assert.ok(changedPaths.length > 0, "should detect deleted file");
+  const allDetected = changedPaths.flat();
+  assert.ok(allDetected.includes("b.ts"), "should include deleted file in changes");
+
+  watcher.stop();
+});
+
+test("watcher deferred changes survive snapshot advance", async () => {
+  const watcher = new FileWatcher();
+  let files = [
+    { name: "a.ts", lastModified: 1000, size: 10, content: "const a = 1;" },
+  ];
+
+  const dir: DirectoryLike = {
+    name: "test-dir",
+    async *values() {
+      for (const file of files) {
+        yield {
+          kind: "file" as const,
+          name: file.name,
+          getFile: async () =>
+            new File([file.content], file.name, { lastModified: file.lastModified }),
+        };
+      }
+    },
+  };
+
+  const reindexCalls: string[][] = [];
+  let canSwap = false; // Listen armed initially
+
+  await watcher.start(dir, {
+    onChangesDetected: () => {},
+    onReindexTriggered: (paths) => reindexCalls.push(paths),
+    canSwapPack: () => canSwap,
+  });
+
+  // Change a.ts while Listen armed
+  files = [{ name: "a.ts", lastModified: 2000, size: 15, content: "const a = 2;" }];
+  watcher.forceCheck();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await new Promise((resolve) => setTimeout(resolve, 2500)); // Wait for debounce
+
+  // Should not have re-indexed yet
+  assert.equal(reindexCalls.length, 0, "should not re-index while armed");
+  assert.ok(watcher.state.pausedForListen, "should be paused");
+
+  // Add another change while still armed
+  files = [{ name: "a.ts", lastModified: 3000, size: 20, content: "const a = 3;" }];
+  watcher.forceCheck();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await new Promise((resolve) => setTimeout(resolve, 2500)); // Wait for debounce
+
+  // Still no re-index
+  assert.equal(reindexCalls.length, 0, "should still not re-index");
+
+  // Now disarm Listen
+  canSwap = true;
+  watcher.resumeDeferred();
+
+  // Should have one re-index with the accumulated path
+  assert.equal(reindexCalls.length, 1, "should re-index on resume");
+  assert.ok(reindexCalls[0].includes("a.ts"), "should include the changed file");
+
+  watcher.stop();
 });

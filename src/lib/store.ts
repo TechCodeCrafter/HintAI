@@ -370,15 +370,19 @@ type MeetHintState = {
   watcherHandle: import("@/lib/repo/folder").DirectoryLike | null;
   /** Whether the file watcher is enabled. */
   watcherEnabled: boolean;
+  /** The spaceId that the watcher handle belongs to. */
+  watcherSpaceId: string | null;
   setWatcherHandle: (handle: import("@/lib/repo/folder").DirectoryLike | null) => void;
   setWatcherEnabled: (enabled: boolean) => void;
   /**
    * Incrementally re-index changed files from the directory handle.
    * Only updates the files that changed, preserving citations.
+   * Pass boundSpaceId to ensure the refresh only happens if the active space matches.
    */
   refreshChangedFiles: (
     handle: import("@/lib/repo/folder").DirectoryLike,
     changedPaths: string[],
+    boundSpaceId?: string | null,
   ) => Promise<void>;
   arm: () => void;
   disarm: () => void;
@@ -834,18 +838,38 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   lastSearchRoute: null,
   watcherHandle: null,
   watcherEnabled: false,
-  setWatcherHandle: (handle) => set({ watcherHandle: handle }),
+  /** The spaceId that the watcher handle belongs to. */
+  watcherSpaceId: null as string | null,
+  setWatcherHandle: (handle) => {
+    const spaceId = useMeetHint.getState().activeSpaceId;
+    set({ watcherHandle: handle, watcherSpaceId: handle ? spaceId : null });
+  },
   setWatcherEnabled: (enabled) => set({ watcherEnabled: enabled }),
-  refreshChangedFiles: async (handle, changedPaths) => {
+  refreshChangedFiles: async (handle, changedPaths, boundSpaceId) => {
     const state = get();
+    // Ignore if no active space, not ready, or space differs from watcher's bound space
     if (!state.activeSpaceId || state.contextStatus !== "ready") return;
+    if (boundSpaceId && state.activeSpaceId !== boundSpaceId) {
+      console.log(`[file-watcher] Ignoring changes: active space differs from watcher space`);
+      return;
+    }
     if (changedPaths.length === 0) return;
 
+    // Re-check armed state - Listen may have armed during the async read
+    if (state.armed) {
+      console.log(`[file-watcher] Deferring: Listen armed during refresh`);
+      return;
+    }
+
+    const { pathSkipReason, sizeSkipReason, langOf, shouldSkipDirectory } = await import("@/lib/repo/folder");
     const pack = state.pack;
     const pathSet = new Set(changedPaths);
 
-    // Read only the changed files from the directory handle
-    const updatedFiles: Array<{ path: string; content: string }> = [];
+    // Track which paths we successfully read vs which are deleted/missing
+    const updatedFiles: Array<{ path: string; content: string; language: string }> = [];
+    const deletedPaths = new Set(changedPaths);
+    const skippedPaths: string[] = [];
+
     const readFile = async (
       dir: { name: string; values: () => AsyncIterable<{ kind: string; name: string; getFile?: () => Promise<File>; values?: () => AsyncIterable<unknown> }> },
       prefix: string,
@@ -853,14 +877,48 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       for await (const entry of dir.values()) {
         const path = prefix ? `${prefix}/${entry.name}` : entry.name;
         if (entry.kind === "directory" && entry.values) {
+          // Skip vendor/build directories
+          if (shouldSkipDirectory(path)) continue;
           await readFile(entry as typeof dir, path);
         } else if (entry.kind === "file" && entry.getFile && pathSet.has(path)) {
+          deletedPaths.delete(path); // File exists
+
+          // Apply skip rules (same as packFromScan)
+          const skipReason = pathSkipReason(path);
+          if (skipReason) {
+            skippedPaths.push(path);
+            continue;
+          }
+
           try {
             const file = await entry.getFile();
+
+            // Check size limits
+            const sizeReason = sizeSkipReason(path, file.size);
+            if (sizeReason) {
+              skippedPaths.push(path);
+              continue;
+            }
+
             const content = await file.text();
-            updatedFiles.push({ path, content });
-          } catch {
-            // File may have been deleted
+
+            // Skip empty files
+            if (!content.trim()) {
+              skippedPaths.push(path);
+              continue;
+            }
+
+            // Detect language properly
+            const language = langOf(path);
+            updatedFiles.push({ path, content, language });
+          } catch (error) {
+            // NotFoundError or other read error - treat as deleted
+            if (error instanceof DOMException && error.name === "NotFoundError") {
+              // Keep in deletedPaths
+            } else {
+              console.warn(`[file-watcher] Failed to read ${path}:`, error);
+              deletedPaths.delete(path); // Don't delete on other errors
+            }
           }
         }
       }
@@ -869,30 +927,63 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     try {
       await readFile(handle as Parameters<typeof readFile>[0], "");
     } catch (error) {
-      console.warn("[file-watcher] Failed to read changed files:", error);
+      console.warn("[file-watcher] Failed to scan directory:", error);
       return;
     }
 
-    if (updatedFiles.length === 0) return;
+    // Final armed check before updating state
+    if (get().armed) {
+      console.log(`[file-watcher] Aborting: Listen armed before state update`);
+      return;
+    }
 
-    // Update pack files in place
-    const updatedPack = { ...pack, files: [...pack.files] };
-    const pathToIndex = new Map(pack.files.map((f, i) => [f.path, i]));
+    const hasUpdates = updatedFiles.length > 0;
+    const hasDeletes = deletedPaths.size > 0;
 
-    for (const { path, content } of updatedFiles) {
+    if (!hasUpdates && !hasDeletes) {
+      if (skippedPaths.length > 0) {
+        console.log(`[file-watcher] Skipped ${skippedPaths.length} file(s): ${skippedPaths.slice(0, 3).join(", ")}${skippedPaths.length > 3 ? "..." : ""}`);
+      }
+      return;
+    }
+
+    // Build updated pack
+    const updatedPack = { ...pack };
+    const existingPaths = new Set(pack.files.map((f) => f.path));
+    const changedPathsSet = new Set<string>();
+
+    // Start with existing files, excluding deleted ones
+    updatedPack.files = pack.files.filter((f) => {
+      if (deletedPaths.has(f.path)) {
+        changedPathsSet.add(f.path);
+        return false;
+      }
+      return true;
+    });
+
+    // Update or add files
+    const pathToIndex = new Map(updatedPack.files.map((f, i) => [f.path, i]));
+    for (const { path, content, language } of updatedFiles) {
+      changedPathsSet.add(path);
       const idx = pathToIndex.get(path);
       if (idx !== undefined) {
-        // Update existing file
-        updatedPack.files[idx] = { ...pack.files[idx], content };
-      } else {
-        // New file - add it (would need proper indexing in production)
-        updatedPack.files.push({ path, content, language: "ts" });
+        updatedPack.files[idx] = { ...updatedPack.files[idx], content, language };
+      } else if (!existingPaths.has(path)) {
+        // New file
+        updatedPack.files.push({ path, content, language });
       }
     }
 
-    // Re-index just the changed chunks
+    // Rebuild chunks only for changed paths
     const { buildChunks, packVocabulary } = await import("@/lib/search/retrieve");
-    const newChunks = buildChunks(updatedPack);
+
+    // Keep unchanged chunks, rebuild only changed ones
+    const unchangedChunks = state.chunks.filter((chunk) => !changedPathsSet.has(chunk.path));
+    const changedFilesForChunks = updatedPack.files.filter((f) => changedPathsSet.has(f.path));
+    const newChunksForChanged = changedFilesForChunks.length > 0
+      ? buildChunks({ ...updatedPack, files: changedFilesForChunks })
+      : [];
+    const newChunks = [...unchangedChunks, ...newChunksForChanged];
     const newVocab = packVocabulary(newChunks);
 
     // Update state
@@ -905,7 +996,11 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     // Start warming the new chunks
     startSearchWarm(newChunks);
 
-    console.log(`[file-watcher] Re-indexed ${updatedFiles.length} changed file(s)`);
+    const summary: string[] = [];
+    if (updatedFiles.length > 0) summary.push(`${updatedFiles.length} updated`);
+    if (deletedPaths.size > 0) summary.push(`${deletedPaths.size} removed`);
+    if (skippedPaths.length > 0) summary.push(`${skippedPaths.length} skipped`);
+    console.log(`[file-watcher] Re-indexed: ${summary.join(", ")}`);
   },
   arm: () => {
     playTimeouts.splice(0).forEach((id) => window.clearTimeout(id));

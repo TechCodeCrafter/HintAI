@@ -253,18 +253,18 @@ function relativePath(file: File): string {
   return webkit && webkit.length > 0 ? webkit : file.name;
 }
 
-function extOf(path: string): string {
-  const base = path.split("/").pop() ?? path;
-  const dot = base.lastIndexOf(".");
-  return dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
-}
-
-function langOf(path: string): string {
+export function langOf(path: string): string {
   const ext = extOf(path);
   if (ext === "tsx" || ext === "ts" || ext === "jsx" || ext === "js" || ext === "mjs" || ext === "cjs") return "ts";
   if (ext === "md" || ext === "mdx") return "md";
   if (isOfficeExt(ext)) return ext;
   return ext || "txt";
+}
+
+export function extOf(path: string): string {
+  const base = path.split("/").pop() ?? path;
+  const dot = base.lastIndexOf(".");
+  return dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
 }
 
 export function isTestPath(path: string): boolean {

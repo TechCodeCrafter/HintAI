@@ -27,7 +27,7 @@ const DEBOUNCE_MS = 2000;
 const MAX_FILES = 10_000;
 const MAX_TOTAL_BYTES = 500_000_000;
 
-const WATCHED_EXTENSIONS = new Set(MATERIAL_EXTENSIONS);
+const WATCHED_EXTENSIONS = new Set<string>(MATERIAL_EXTENSIONS);
 
 export type WatcherLog = {
   timestamp: number;

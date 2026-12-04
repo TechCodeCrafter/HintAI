@@ -10,8 +10,9 @@
  * - Deferred changes: Queued when Listen is armed, replayed when disarmed
  * - Handle in store: Kept in zustand so Watch button renders after pick
  * - No persistence without handle: enabled state clears on reload
+ * - Space binding: Watcher is bound to the spaceId that opened the folder
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMeetHint } from "../store.ts";
 import { getFileWatcher, type FileWatcherState, type WatcherLog } from "./file-watcher.ts";
 import type { DirectoryLike } from "../repo/folder.ts";
@@ -31,29 +32,51 @@ export function useFileWatcher(): UseFileWatcherReturn {
   const [state, setState] = useState<FileWatcherState>(() => getFileWatcher().state);
   const watcherHandle = useMeetHint((s) => s.watcherHandle);
   const watcherEnabled = useMeetHint((s) => s.watcherEnabled);
+  const watcherSpaceId = useMeetHint((s) => s.watcherSpaceId);
   const setWatcherHandle = useMeetHint((s) => s.setWatcherHandle);
   const setWatcherEnabled = useMeetHint((s) => s.setWatcherEnabled);
   const refreshChangedFiles = useMeetHint((s) => s.refreshChangedFiles);
   const activeSpaceId = useMeetHint((s) => s.activeSpaceId);
   const armed = useMeetHint((s) => s.armed);
 
-  // Track armed state changes to resume deferred changes
-  const wasArmed = useMeetHint.getState().armed;
+  // Track previous armed state with useRef to detect armed->false transition
+  const prevArmedRef = useRef(armed);
+
   useEffect(() => {
-    // When Listen disarms, resume any deferred file changes
-    if (wasArmed && !armed) {
+    // When Listen disarms (armed goes false), resume any deferred file changes
+    if (prevArmedRef.current && !armed) {
       getFileWatcher().resumeDeferred();
     }
-  }, [armed, wasArmed]);
+    prevArmedRef.current = armed;
+  }, [armed]);
+
+  // Stop watcher if space changes from the bound space
+  useEffect(() => {
+    if (watcherSpaceId && activeSpaceId !== watcherSpaceId) {
+      console.log(`[file-watcher] Space changed, stopping watcher`);
+      getFileWatcher().stop();
+      setState(getFileWatcher().state);
+    }
+  }, [activeSpaceId, watcherSpaceId]);
 
   useEffect(() => {
     const watcher = getFileWatcher();
+
+    // Don't start if space differs from bound space
+    if (watcherSpaceId && activeSpaceId !== watcherSpaceId) {
+      watcher.stop();
+      setState(watcher.state);
+      return;
+    }
 
     if (!watcherEnabled || !watcherHandle) {
       watcher.stop();
       setState(watcher.state);
       return;
     }
+
+    // Capture the spaceId at start time for binding
+    const boundSpaceId = watcherSpaceId;
 
     void watcher.start(watcherHandle, {
       onChangesDetected: (paths) => {
@@ -64,7 +87,7 @@ export function useFileWatcher(): UseFileWatcherReturn {
         console.log("[file-watcher] Re-index triggered for:", paths);
         setState(watcher.state);
         if (activeSpaceId && watcherHandle) {
-          void refreshChangedFiles(watcherHandle, paths);
+          void refreshChangedFiles(watcherHandle, paths, boundSpaceId);
         }
       },
       onError: (error) => {
@@ -85,7 +108,7 @@ export function useFileWatcher(): UseFileWatcherReturn {
     return () => {
       watcher.stop();
     };
-  }, [watcherEnabled, watcherHandle, activeSpaceId, refreshChangedFiles]);
+  }, [watcherEnabled, watcherHandle, watcherSpaceId, activeSpaceId, refreshChangedFiles]);
 
   const start = useCallback(
     (handle: DirectoryLike) => {
