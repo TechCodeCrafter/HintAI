@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Calendar, FileText, Plus, Trash2 } from "lucide-react";
+import { Calendar, FileText, FolderOpen, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { getActivityLogRepository } from "@/lib/activity-log/repository";
@@ -10,6 +10,14 @@ import {
   newActivityLogEntry,
   type ActivityLogEntry,
 } from "@/lib/activity-log/types";
+import {
+  hasFolderHandle,
+  isFileSyncEnabled,
+  requestFolderAccess,
+  setFileSyncEnabled,
+  supportsFileSystemAccess,
+  syncEntryToFile,
+} from "@/lib/activity-log/file-sync";
 import { currentWorkspaceId, defaultWorkspaceId } from "@/lib/auth/workspace";
 
 const PLACEHOLDER = "What did you work on? Write notes here and save them for your standup...";
@@ -88,26 +96,33 @@ function EntryCard({
 export function ActivityLogPanel({
   spaceId,
   className,
+  onEntriesChange,
 }: {
   spaceId?: string;
   className?: string;
+  onEntriesChange?: (entries: ActivityLogEntry[]) => void;
 }) {
   const [entries, setEntries] = useState<ActivityLogEntry[]>([]);
   const [content, setContent] = useState("");
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [syncEnabled, setSyncEnabled] = useState(isFileSyncEnabled);
+  const [hasFolder, setHasFolder] = useState(hasFolderHandle);
+  const showFileSync = supportsFileSystemAccess();
 
   const loadEntries = useCallback(async () => {
     try {
       const repo = getActivityLogRepository();
       const rows = await repo.listRecent(20);
       setEntries(rows);
+      onEntriesChange?.(rows);
     } catch {
       setEntries([]);
+      onEntriesChange?.([]);
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [onEntriesChange]);
 
   useEffect(() => {
     void loadEntries();
@@ -126,11 +141,37 @@ export function ActivityLogPanel({
         currentWorkspaceId() ?? defaultWorkspaceId(),
       );
       await repo.put(entry);
+
+      // Sync to file if enabled and folder handle available
+      if (syncEnabled && hasFolder) {
+        const allEntries = await repo.list();
+        const date = new Date(entry.createdAt);
+        const dayEntries = allEntries.filter((e) => {
+          const d = new Date(e.createdAt);
+          return (
+            d.getFullYear() === date.getFullYear() &&
+            d.getMonth() === date.getMonth() &&
+            d.getDate() === date.getDate()
+          );
+        });
+        await syncEntryToFile(entry, dayEntries);
+      }
+
       setContent("");
       await loadEntries();
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handlePickFolder() {
+    const handle = await requestFolderAccess();
+    setHasFolder(handle !== null);
+  }
+
+  function handleToggleSync(enabled: boolean) {
+    setSyncEnabled(enabled);
+    setFileSyncEnabled(enabled);
   }
 
   async function handleDelete(id: string) {
@@ -185,6 +226,43 @@ export function ActivityLogPanel({
           <span className="text-xs text-muted">⌘+Enter to save</span>
         </div>
       </div>
+
+      {showFileSync ? (
+        <div className="space-y-2 border-t border-line pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex items-center gap-2 text-xs text-muted">
+              <input
+                type="checkbox"
+                checked={syncEnabled}
+                onChange={(e) => handleToggleSync(e.target.checked)}
+                className="size-3.5 rounded border-line"
+              />
+              Sync to local folder
+            </label>
+            {syncEnabled ? (
+              <Button
+                type="button"
+                variant="quiet"
+                size="sm"
+                onClick={() => void handlePickFolder()}
+                data-testid="activity-log-pick-folder"
+              >
+                <FolderOpen className="size-3.5" />
+                {hasFolder ? "Change folder" : "Pick folder"}
+              </Button>
+            ) : null}
+          </div>
+          {syncEnabled && hasFolder ? (
+            <p className="text-xs text-muted">
+              Entries saved as markdown files in activity-log/ folder.
+            </p>
+          ) : syncEnabled ? (
+            <p className="text-xs text-warn">
+              Pick a workspace folder to write activity-log/*.md files.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {loaded && entries.length > 0 ? (
         <div className="space-y-2">

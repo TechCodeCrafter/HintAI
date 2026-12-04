@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import "@/lib/e2e-hooks";
+import { entriesToPackFiles, mergeActivityLogIntoFiles } from "@/lib/activity-log/index-bridge";
+import type { ActivityLogEntry } from "@/lib/activity-log/types";
 import { bindAccountId, LOCAL_DEV_ACCOUNT_ID } from "@/lib/auth/account-boundary";
 import { authEnabled } from "@/lib/auth/client";
 import type { ContextRecord, ContextRuntimeStatus, StoredSource } from "@/lib/context/types";
@@ -443,6 +445,12 @@ type MeetHintState = {
   togglePackExclusion: (path: string) => Promise<void>;
   resetPack: () => void;
   dismissPackNotice: () => void;
+  /**
+   * Merges activity log entries into the pack as markdown files under
+   * 'activity-log/YYYY-MM-DD.md' paths. These are searchable and go through
+   * the same word-level verification as any other source.
+   */
+  updateActivityLogFiles: (entries: ActivityLogEntry[]) => void;
   currentMeeting: MeetingRecord | null;
   meetingHistory: MeetingRecord[];
   selectedClaimId: string | null;
@@ -2015,6 +2023,20 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     });
   },
   dismissPackNotice: () => set({ packNotice: null }),
+  updateActivityLogFiles: (entries) => {
+    if (entries.length === 0) return;
+    const state = get();
+    const activityFiles = entriesToPackFiles(entries);
+    if (activityFiles.length === 0) return;
+    const mergedFiles = mergeActivityLogIntoFiles(state.pack.files, activityFiles);
+    const updatedPack = { ...state.pack, files: mergedFiles };
+    const runtime = runtimeFromPack(updatedPack);
+    set({
+      pack: runtime.pack,
+      chunks: runtime.chunks,
+      vocab: runtime.vocab,
+    });
+  },
   openAudit: async () => {
     if (get().subscription === "free") {
       set({ upgradeFeature: "audit" });

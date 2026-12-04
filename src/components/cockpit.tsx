@@ -525,6 +525,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
                 onOverlay={() => setOverlay(!overlay)}
                 onReview={playing ? stopMeeting : playMeeting}
                 onKeys={() => setKeysOpen(true)}
+                onActivityLog={() => setActivityLogOpen(true)}
               />
             </div>
             <UtilityMenu
@@ -745,6 +746,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
         open={activityLogOpen}
         onClose={() => setActivityLogOpen(false)}
         spaceId={activeSpaceId ?? undefined}
+        onEntriesChange={(entries) => useMeetHint.getState().updateActivityLogFiles(entries)}
       />
     </div>
   );
@@ -1040,6 +1042,7 @@ function UtilityLinks({
   onOverlay,
   onReview,
   onKeys,
+  onActivityLog,
 }: {
   overlay: boolean;
   demo: boolean;
@@ -1047,6 +1050,7 @@ function UtilityLinks({
   onOverlay: () => void;
   onReview: () => void;
   onKeys: () => void;
+  onActivityLog: () => void;
 }) {
   return (
     <>
@@ -1059,6 +1063,16 @@ function UtilityLinks({
       >
         <Home className="size-4" />
       </Link>
+      <button
+        type="button"
+        className="cockpit-icon"
+        aria-label="Activity log"
+        title="Activity log"
+        data-testid="activity-log-open-desktop"
+        onClick={onActivityLog}
+      >
+        <Calendar className="size-4" />
+      </button>
       <button
         type="button"
         className="cockpit-icon"

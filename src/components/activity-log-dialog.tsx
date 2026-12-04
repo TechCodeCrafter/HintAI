@@ -3,15 +3,18 @@
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ActivityLogPanel } from "@/components/activity-log-panel";
+import type { ActivityLogEntry } from "@/lib/activity-log/types";
 
 export function ActivityLogDialog({
   open,
   onClose,
   spaceId,
+  onEntriesChange,
 }: {
   open: boolean;
   onClose: () => void;
   spaceId?: string;
+  onEntriesChange?: (entries: ActivityLogEntry[]) => void;
 }) {
   if (!open) return null;
 
@@ -37,7 +40,7 @@ export function ActivityLogDialog({
         >
           <X className="size-4" />
         </Button>
-        <ActivityLogPanel spaceId={spaceId} />
+        <ActivityLogPanel spaceId={spaceId} onEntriesChange={onEntriesChange} />
       </div>
     </div>
   );

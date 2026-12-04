@@ -1,0 +1,156 @@
+/**
+ * File System Access API integration for activity log.
+ * Writes activity log entries as markdown files to a local folder.
+ */
+import { readAccountStorage, writeAccountStorage } from "../auth/account-boundary.ts";
+import type { ActivityLogEntry } from "./types.ts";
+import { activityLogPath, dayLogContent } from "./index-bridge.ts";
+
+const SYNC_ENABLED_KEY = "meethint.activityLog.syncEnabled";
+const FOLDER_HANDLE_KEY = "meethint.activityLog.folderHandle";
+
+export function isFileSyncEnabled(): boolean {
+  try {
+    const stored = readAccountStorage(SYNC_ENABLED_KEY);
+    return stored !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function setFileSyncEnabled(enabled: boolean): void {
+  try {
+    writeAccountStorage(SYNC_ENABLED_KEY, enabled ? "true" : "false");
+  } catch {
+    // Storage not available
+  }
+}
+
+let cachedFolderHandle: FileSystemDirectoryHandle | null = null;
+
+export function hasFolderHandle(): boolean {
+  return cachedFolderHandle !== null;
+}
+
+export async function requestFolderAccess(): Promise<FileSystemDirectoryHandle | null> {
+  if (typeof window === "undefined" || !("showDirectoryPicker" in window)) {
+    return null;
+  }
+
+  try {
+    const showDirectoryPicker = (window as unknown as {
+      showDirectoryPicker: (options?: {
+        id?: string;
+        mode?: "read" | "readwrite";
+        startIn?: "desktop" | "documents" | "downloads" | "music" | "pictures" | "videos";
+      }) => Promise<FileSystemDirectoryHandle>;
+    }).showDirectoryPicker;
+
+    const handle = await showDirectoryPicker({
+      id: "activity-log",
+      mode: "readwrite",
+      startIn: "documents",
+    });
+    cachedFolderHandle = handle;
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
+export function clearFolderHandle(): void {
+  cachedFolderHandle = null;
+}
+
+export function getFolderHandle(): FileSystemDirectoryHandle | null {
+  return cachedFolderHandle;
+}
+
+async function ensureActivityLogDir(
+  root: FileSystemDirectoryHandle,
+): Promise<FileSystemDirectoryHandle> {
+  return root.getDirectoryHandle("activity-log", { create: true });
+}
+
+function dateFileName(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}.md`;
+}
+
+/**
+ * Writes or updates the markdown file for the given date with all entries from that day.
+ */
+export async function syncDayToFile(
+  entries: ActivityLogEntry[],
+  date: Date,
+  folderHandle?: FileSystemDirectoryHandle | null,
+): Promise<boolean> {
+  const handle = folderHandle ?? cachedFolderHandle;
+  if (!handle || !isFileSyncEnabled()) return false;
+
+  const content = dayLogContent(entries, date);
+  if (!content) return false;
+
+  try {
+    const logDir = await ensureActivityLogDir(handle);
+    const fileName = dateFileName(date);
+    const fileHandle = await logDir.getFileHandle(fileName, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(content);
+    await writable.close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Syncs a single entry by updating its day's file.
+ */
+export async function syncEntryToFile(
+  entry: ActivityLogEntry,
+  allEntriesForDay: ActivityLogEntry[],
+  folderHandle?: FileSystemDirectoryHandle | null,
+): Promise<boolean> {
+  const date = new Date(entry.createdAt);
+  return syncDayToFile(allEntriesForDay, date, folderHandle);
+}
+
+/**
+ * Syncs all entries to files, one file per day.
+ */
+export async function syncAllEntriesToFiles(
+  entries: ActivityLogEntry[],
+  folderHandle?: FileSystemDirectoryHandle | null,
+): Promise<{ synced: number; failed: number }> {
+  const handle = folderHandle ?? cachedFolderHandle;
+  if (!handle || !isFileSyncEnabled()) return { synced: 0, failed: 0 };
+
+  const byDate = new Map<string, ActivityLogEntry[]>();
+
+  for (const entry of entries) {
+    const date = new Date(entry.createdAt);
+    const key = dateFileName(date);
+    const existing = byDate.get(key) ?? [];
+    existing.push(entry);
+    byDate.set(key, existing);
+  }
+
+  let synced = 0;
+  let failed = 0;
+
+  for (const [, dayEntries] of byDate) {
+    const date = new Date(dayEntries[0].createdAt);
+    const ok = await syncDayToFile(dayEntries, date, handle);
+    if (ok) synced++;
+    else failed++;
+  }
+
+  return { synced, failed };
+}
+
+export function supportsFileSystemAccess(): boolean {
+  return typeof window !== "undefined" && "showDirectoryPicker" in window;
+}
