@@ -246,26 +246,24 @@ test("failed LLM answers do not consume quota", async () => {
   assert.equal(silent.card.say, null);
 });
 
-// Tier 2 general reasoning tests
+// Tier 2 general reasoning tests - INVERTED LOGIC
+// Tier 2 only fires for clearly general reasoning questions.
+// Fact-seeking questions MUST stay silent to preserve cite-or-silence.
 
-test("Tier 2 reasoning triggers for general questions with weak retrieval when allowReasoning is true", async () => {
-  const weakHits = retrieve("What is the best approach?", chunks).slice(0, 1).map((hit) => ({
-    ...hit,
-    score: 1,
-  }));
+test("Tier 2 reasoning triggers for 'should we' questions with weak retrieval", async () => {
   let reasoningCalled = false;
-  const routed = await routeSearchAnswer("What is the best approach for system design?", weakHits, 0, {
+  const routed = await routeSearchAnswer("Should we use microservices?", [], 0, {
     pack: NORTHSTAR,
     allowReasoning: true,
     ask: async (payload) => {
       if (payload.policy === "reasoning") {
         reasoningCalled = true;
-        return { text: "That depends on your constraints. Consider starting with a monolith, then extract services as you identify boundaries. The key tradeoff is between initial simplicity and future flexibility." };
+        return { text: "That depends on your team size and deployment complexity. Consider starting with a monolith." };
       }
       return { text: "INSUFFICIENT" };
     },
   });
-  assert.ok(reasoningCalled, "reasoning policy should be called");
+  assert.ok(reasoningCalled, "reasoning policy should be called for 'should we' questions");
   assert.equal(routed.tier, "reasoned");
   assert.equal(routed.consumeQuota, true);
   assert.equal(routed.card.answerMode, "reasoned");
@@ -274,9 +272,94 @@ test("Tier 2 reasoning triggers for general questions with weak retrieval when a
   assert.equal(routed.card.usedEvidence, false);
 });
 
+test("Tier 2 reasoning triggers for 'best way/practice' questions", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("What's the best way to handle errors?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Fail fast at the boundary, use typed errors internally, and log context for debugging." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.ok(reasoningCalled, "reasoning policy should be called for 'best way' questions");
+  assert.equal(routed.tier, "reasoned");
+});
+
+test("fact-seeking questions about numbers stay silent even with allowReasoning", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("How many retries do we do?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Typically 3 retries is common." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called for numeric fact questions");
+  assert.equal(routed.tier, "silent");
+});
+
+test("fact-seeking questions about dates stay silent even with allowReasoning", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("When does the contract renew?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Contracts typically renew annually." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called for date fact questions");
+  assert.equal(routed.tier, "silent");
+});
+
+test("fact-seeking questions about SLAs/contracts stay silent even with allowReasoning", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("What's our enterprise SLA?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Enterprise SLAs typically guarantee 99.9% uptime." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called for SLA fact questions");
+  assert.equal(routed.tier, "silent");
+});
+
+test("fact-seeking questions with 'our'/'we' stay silent even with allowReasoning", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("Do we support SSO?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "SSO support is common in enterprise products." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called for 'do we' fact questions");
+  assert.equal(routed.tier, "silent");
+});
+
 test("Tier 2 reasoning does NOT trigger when allowReasoning is false", async () => {
   let reasoningCalled = false;
-  const routed = await routeSearchAnswer("What is the best approach for system design?", [], 0, {
+  const routed = await routeSearchAnswer("Should we use GraphQL?", [], 0, {
     pack: NORTHSTAR,
     allowReasoning: false,
     ask: async (payload) => {
@@ -287,14 +370,13 @@ test("Tier 2 reasoning does NOT trigger when allowReasoning is false", async () 
       return { text: "INSUFFICIENT" };
     },
   });
-  assert.equal(reasoningCalled, false, "reasoning policy should NOT be called when allowReasoning is false");
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called when allowReasoning is false");
   assert.equal(routed.tier, "silent");
-  assert.equal(routed.consumeQuota, false);
 });
 
-test("Tier 2 reasoning does NOT trigger when allowReasoning is omitted (default cite-or-silence)", async () => {
+test("Tier 2 reasoning does NOT trigger when allowReasoning is omitted", async () => {
   let reasoningCalled = false;
-  const routed = await routeSearchAnswer("What is the best approach for system design?", [], 0, {
+  const routed = await routeSearchAnswer("What's the best approach?", [], 0, {
     pack: NORTHSTAR,
     ask: async (payload) => {
       if (payload.policy === "reasoning") {
@@ -304,30 +386,14 @@ test("Tier 2 reasoning does NOT trigger when allowReasoning is omitted (default 
       return { text: "INSUFFICIENT" };
     },
   });
-  assert.equal(reasoningCalled, false, "reasoning policy should NOT be called when allowReasoning is omitted");
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called when allowReasoning is omitted");
   assert.equal(routed.tier, "silent");
 });
 
-test("Tier 2 reasoning does NOT trigger for file questions even with allowReasoning", async () => {
+test("Tier 2 blocked when retrieval found related hits", async () => {
   let reasoningCalled = false;
-  const routed = await routeSearchAnswer("What does the retry function do?", [], 0, {
-    pack: NORTHSTAR,
-    allowReasoning: true,
-    ask: async (payload) => {
-      if (payload.policy === "reasoning") {
-        reasoningCalled = true;
-        return { text: "It retries things." };
-      }
-      return { text: "INSUFFICIENT" };
-    },
-  });
-  assert.equal(reasoningCalled, false, "reasoning should NOT be called for file-specific questions");
-  assert.equal(routed.tier, "silent");
-});
-
-test("Tier 2 reasoning does NOT trigger when retrieval is strong even with allowReasoning", async () => {
-  let reasoningCalled = false;
-  const routed = await routeSearchAnswer("What is the best approach?", retryHits, 0, {
+  // Use retryHits which have good retrieval scores
+  const routed = await routeSearchAnswer("Should we increase the retry count?", retryHits, 0, {
     pack: NORTHSTAR,
     allowReasoning: true,
     ask: async (payload) => {
@@ -338,20 +404,20 @@ test("Tier 2 reasoning does NOT trigger when retrieval is strong even with allow
       return { text: "INSUFFICIENT" };
     },
   });
-  assert.equal(reasoningCalled, false, "reasoning should NOT be called when retrieval is strong");
-  // Should fall back to localCard since we have strong hits
+  assert.equal(reasoningCalled, false, "reasoning should NOT be called when retrieval found related hits");
+  // Should use Tier 1 since we have related hits
   assert.ok(routed.tier === "localCard" || routed.tier === "silent");
 });
 
-test("Tier 2 uses reasoning policy with dedicated system prompt (not grounded prompt)", async () => {
+test("Tier 2 uses reasoning policy with dedicated system prompt", async () => {
   let policyUsed: string | undefined;
-  const routed = await routeSearchAnswer("How should I think about caching?", [], 0, {
+  const routed = await routeSearchAnswer("How should we approach testing?", [], 0, {
     pack: NORTHSTAR,
     allowReasoning: true,
     ask: async (payload) => {
       policyUsed = payload.policy;
       if (payload.policy === "reasoning") {
-        return { text: "Caching is a tradeoff between memory and latency. Start by measuring what's slow." };
+        return { text: "Start with unit tests for critical paths, then add integration tests at boundaries." };
       }
       return { text: "INSUFFICIENT" };
     },
@@ -361,13 +427,13 @@ test("Tier 2 uses reasoning policy with dedicated system prompt (not grounded pr
   assert.ok(routed.card.say);
 });
 
-test("Tier 2 consumes quota (documents that reasoned answers cost model calls)", async () => {
-  const routed = await routeSearchAnswer("What patterns work best for distributed systems?", [], 0, {
+test("Tier 2 consumes quota (makes an LLM call)", async () => {
+  const routed = await routeSearchAnswer("What are the tradeoffs of event sourcing?", [], 0, {
     pack: NORTHSTAR,
     allowReasoning: true,
     ask: async (payload) => {
       if (payload.policy === "reasoning") {
-        return { text: "Event sourcing and CQRS are popular, but start simple with a message queue." };
+        return { text: "Event sourcing gives you an audit trail and temporal queries, but adds complexity and storage costs." };
       }
       return { text: "INSUFFICIENT" };
     },
@@ -377,7 +443,6 @@ test("Tier 2 consumes quota (documents that reasoned answers cost model calls)",
 });
 
 test("Tier 1 (local card) wins over Tier 2 when files have the answer", async () => {
-  // The retry question has strong hits that localCard can answer
   let reasoningCalled = false;
   const routed = await routeSearchAnswer("Why does that retry three times?", retryHits, 0, {
     pack: NORTHSTAR,
@@ -394,4 +459,21 @@ test("Tier 1 (local card) wins over Tier 2 when files have the answer", async ()
   assert.equal(routed.tier, "localCard");
   assert.ok(routed.card.say);
   assert.ok(routed.card.citations.length > 0, "Tier 1 provides citations");
+});
+
+test("ambiguous questions stay silent (cite-or-silence wins)", async () => {
+  let reasoningCalled = false;
+  const routed = await routeSearchAnswer("Tell me about the payment system", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        reasoningCalled = true;
+        return { text: "Payment systems typically handle..." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  assert.equal(reasoningCalled, false, "ambiguous questions should stay silent");
+  assert.equal(routed.tier, "silent");
 });

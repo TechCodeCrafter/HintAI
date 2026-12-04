@@ -60,9 +60,11 @@ import { pathExcluded } from "@/lib/context/exclusions";
 import { isPdfSource } from "@/lib/context/types";
 import {
   EXPLAINED_NOTE,
+  REASONED_NOTE,
   cardUsedEvidence,
   isExplainedAnswer,
   isGeneratedAnswer,
+  isReasonedAnswer,
   receiptKicker,
 } from "@/lib/search/answer-mode";
 import { VerifiedCitations } from "@/components/verified-citations";
@@ -2045,6 +2047,11 @@ function CardPane({
                     {isExplainedAnswer(card?.answerMode) ? (
                       <p className="generated-note" data-testid="explained-note">
                         {EXPLAINED_NOTE}
+                      </p>
+                    ) : null}
+                    {isReasonedAnswer(card?.answerMode) ? (
+                      <p className="generated-note" data-testid="reasoned-note">
+                        {REASONED_NOTE}
                       </p>
                     ) : null}
                     {card?.modelFallback ? (

@@ -1,10 +1,15 @@
 /**
- * Tier 2 general reasoning for questions where retrieval found no strong evidence.
+ * Tier 2 general reasoning for questions where retrieval found no strong evidence
+ * AND the question is clearly asking for general opinion/approach, not facts.
  *
- * This path only triggers when:
+ * CRITICAL: This path only triggers when the question is clearly a general
+ * reasoning/opinion question. Fact-seeking questions MUST stay silent to
+ * preserve cite-or-silence. When in doubt, silence wins.
+ *
+ * Tier 2 triggers when ALL of these are true:
  * 1. Caller opts in via `allowReasoning` (like `intent` for explain-code)
- * 2. Retrieval confidence is low (weak or no matches)
- * 3. The question is not explicitly about the loaded files
+ * 2. Retrieval is weak (no hits above a low floor)
+ * 3. Question is clearly general reasoning (not fact-seeking)
  *
  * The answer:
  * - Has no citations
@@ -15,15 +20,12 @@
  *   Prose only, no bullets, no 'Great question', no AI-sounding language.
  *
  * Quota: Tier 2 answers DO consume model quota because they make an LLM call.
- * Unlike Tier 1 cite-or-silence which can answer entirely from the local
- * composer, Tier 2 always requires a model call.
  */
 
 import { getDefaultModel, getModelById } from "../ai/models.ts";
 import type { Hit } from "../repo/types.ts";
 import type { AnswerMode } from "./answer-mode.ts";
-import type { GenerateOpts, AnswerResult, AnswerTiming } from "./generate-answer.ts";
-import { FAST_PATH_MIN_SCORE } from "./answer-fast-path.ts";
+import type { GenerateOpts, AnswerTiming } from "./generate-answer.ts";
 import { contentWords } from "./spoken.ts";
 
 const TIER2_USER_PROMPT = (query: string) => `Question: "${query}"
@@ -36,60 +38,91 @@ export type ReasoningResult =
 
 export type ReasoningOpts = Pick<GenerateOpts, "modelId" | "maxTokens" | "ask">;
 
-export const TIER2_MIN_RETRIEVAL_SCORE = FAST_PATH_MIN_SCORE;
-export const TIER2_MIN_OVERLAP_RATIO = 0.2;
+/** Any hit above this score suggests the files might be relevant; stay silent. */
+export const TIER2_RETRIEVAL_FLOOR = 1.5;
 
-function isExplicitlyAboutFiles(query: string): boolean {
+/**
+ * Questions that are CLEARLY asking for general reasoning/opinion/approach.
+ * Only these may get a Tier 2 answer. All other shapes stay silent.
+ */
+function isClearlyGeneralReasoning(query: string): boolean {
   const lower = query.toLowerCase();
-  const filePatterns = [
-    /\b(in |from |per |according to )?(the |this |our |my )?(file|code|repo|repository|codebase|source|docs?|documentation)\b/i,
-    /\b(show me|find|search|look for|where is)\b/i,
-    /\b(in the |in this |in our |in my )(project|app|application|system)\b/i,
-    /\bwhat does .+ (do|return|handle)\b/i,
-    /\bhow does .+ work\b/i,
-    /\bexplain .+ (function|method|class|component|module|service|handler|controller|util|helper)\b/i,
-    /\bexplain (what|how|why) .+ (do|does|work|return|handle)\b/i,
-    /\bwhat('s| is) .+ (function|method|class|component|module|service|handler|variable|constant|config) (for|doing|returning)\b/i,
-    /\b(src|lib|app|components?|utils?|helpers?|services?|api|routes?)\/\w+/i,
-    /\bpurpose of (the |a )?(src|lib|app|components?|utils?|helpers?|services?|api|routes?)/i,
-    /\b[A-Za-z]+\.(ts|tsx|js|jsx|py|md|json|yaml|yml)\b/i,
+  const generalPatterns = [
+    // Opinion/recommendation requests
+    /\bshould (we|i|you)\b/i,
+    /\bwhat('s| is| are) (the |a )?(best|better|good|recommended|right) (way|approach|practice|method|strategy)/i,
+    /\bhow (should|would|could) (we|i|you)\b/i,
+    /\bwhat (do you|would you) (think|suggest|recommend)\b/i,
+    /\bwhat('s| is) your (opinion|take|view|thought)/i,
+    // Tradeoffs and comparisons
+    /\b(tradeoffs?|trade-offs?|pros and cons|advantages|disadvantages) (of|between|for)\b/i,
+    /\bcompare .+ (to|with|and|vs)\b/i,
+    /\bwhich (is|are) better\b/i,
+    /\b(when|why) (should|would) (we|i|you) (use|choose|prefer)\b/i,
+    // General approach questions
+    /\bhow (do|would) you (approach|handle|deal with|think about)\b/i,
+    /\bwhat('s| is) (a |the )?(general|common|typical|standard) (approach|pattern|practice|way)/i,
+    /\bgenerally speaking\b/i,
+    /\bin general\b/i,
+    // Design decisions
+    /\b(design|architecture|system) (decision|choice|consideration)/i,
+    /\bhow (do|should) (we|i|you) (design|architect|structure)\b/i,
   ];
-  return filePatterns.some((pattern) => pattern.test(lower));
+  return generalPatterns.some((pattern) => pattern.test(lower));
 }
 
-function computeOverlapRatio(query: string, hits: Hit[]): number {
-  if (hits.length === 0) return 0;
-  const queryWords = new Set(contentWords(query).map((w) => w.toLowerCase()));
-  if (queryWords.size === 0) return 0;
-
-  let maxOverlap = 0;
-  for (const hit of hits.slice(0, 3)) {
-    const hitWords = new Set(contentWords(hit.text ?? "").map((w) => w.toLowerCase()));
-    let overlap = 0;
-    for (const word of queryWords) {
-      if (hitWords.has(word)) overlap += 1;
-    }
-    maxOverlap = Math.max(maxOverlap, overlap);
-  }
-  return maxOverlap / queryWords.size;
+/**
+ * Questions that are seeking facts from the loaded material.
+ * These MUST stay silent if retrieval failed - never make up answers.
+ */
+function isFactSeeking(query: string): boolean {
+  const lower = query.toLowerCase();
+  const factPatterns = [
+    // Questions about specific values/numbers/dates
+    /\bhow many\b/i,
+    /\bhow much\b/i,
+    /\bwhat('s| is) the (number|count|amount|total|price|cost|fee|rate)\b/i,
+    /\bwhen (does|did|will|is)\b/i,
+    /\bwhat (date|time|day|year|month)\b/i,
+    /\bhow (long|often|frequently)\b/i,
+    // Questions about specific entities/documents
+    /\b(the |our |my |this )(contract|agreement|doc|document|policy|sla|terms|pricing|plan)\b/i,
+    /\bwhat does (the |our |this )(contract|agreement|doc|document|policy|sla) say\b/i,
+    /\baccording to (the |our )\b/i,
+    /\b(the |our |this )(enterprise|business|standard|premium) (plan|tier|sla)\b/i,
+    // Questions with possessives indicating pack content
+    /\bour (pricing|rates|fees|limits|quota|sla|terms|policy|contract)\b/i,
+    /\bwe (charge|offer|provide|have|support)\b/i,
+    /\bdo we (have|offer|support|charge|provide)\b/i,
+    // Who/what specific
+    /\bwho (is|are|was|were|will be|owns|manages|maintains)\b/i,
+    /\bwhich (team|person|service|system|component)\b/i,
+    // Specific lookups
+    /\bwhat('s| is) (the |our )(api|endpoint|url|token|key|id|name|email)\b/i,
+    /\b(retry|timeout|limit|max|min|default) (count|value|setting|config)\b/i,
+    /\bhow many (retries|attempts|times|days|hours|minutes)\b/i,
+  ];
+  return factPatterns.some((pattern) => pattern.test(lower));
 }
 
 /**
  * Whether Tier 2 reasoning should be attempted for this query.
- * The caller must already have opted in via `allowReasoning`; this function
- * only checks retrieval quality and query type.
+ * 
+ * INVERTED LOGIC: Default is silence. Tier 2 only fires when the question
+ * is CLEARLY asking for general reasoning/opinion, NOT for facts.
+ * 
+ * When in doubt, silence wins to preserve cite-or-silence.
  */
 export function shouldTryTier2(query: string, hits: Hit[]): boolean {
-  // Questions explicitly about the loaded files stay in cite-or-silence
-  if (isExplicitlyAboutFiles(query)) return false;
-
-  // Strong retrieval means Tier 1 should handle it
+  // Any related hit above a low floor suggests the files might have the answer
   const topScore = hits[0]?.score ?? 0;
-  if (topScore >= TIER2_MIN_RETRIEVAL_SCORE) return false;
+  if (topScore >= TIER2_RETRIEVAL_FLOOR) return false;
 
-  // Good word overlap suggests the files are relevant
-  const overlapRatio = computeOverlapRatio(query, hits);
-  if (overlapRatio >= TIER2_MIN_OVERLAP_RATIO) return false;
+  // Fact-seeking questions MUST stay silent - never make up facts
+  if (isFactSeeking(query)) return false;
+
+  // Only clearly general reasoning questions may get Tier 2
+  if (!isClearlyGeneralReasoning(query)) return false;
 
   return true;
 }
