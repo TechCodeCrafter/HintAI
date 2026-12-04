@@ -453,3 +453,129 @@ test("refreshChangedFiles handles ipynb (JSON notebook) files", async () => {
   assert.equal(ipynbFile?.language, "ipynb", "language should be ipynb");
   assert.ok(ipynbFile?.content.includes("print"), "content should include code");
 });
+
+test("refreshChangedFiles returns reason not-ready when context not ready", async () => {
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "booting",
+    pack: makePack([]),
+    chunks: [],
+    watcherSpaceId: "test-space",
+  });
+
+  const handle = createMockDirectory([{ name: "a.ts", content: "const a = 1;" }]);
+  const { refreshChangedFiles } = useMeetHint.getState();
+  const result = await refreshChangedFiles(handle, ["a.ts"]);
+
+  assert.ok(result.abortedPaths, "should return abortedPaths");
+  assert.equal(result.reason, "not-ready", "should return reason not-ready");
+});
+
+test("refreshChangedFiles applies changes to current state, not stale copy", async () => {
+  // Start with file a.ts
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([makeRepoFile("a.ts", "const a = 1;")]),
+    chunks: [makeChunk("a.ts", "const a = 1;")],
+    watcherSpaceId: "test-space",
+  });
+
+  // Create a handle that will read updated content
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 999;" },
+  ]);
+
+  // Simulate: while refresh is in progress, another refresh adds b.ts
+  const { refreshChangedFiles } = useMeetHint.getState();
+
+  // Start the first refresh
+  const refreshPromise = refreshChangedFiles(handle, ["a.ts"]);
+
+  // Before it completes, add b.ts to the pack (simulating concurrent folder reload)
+  useMeetHint.setState({
+    pack: makePack([
+      makeRepoFile("a.ts", "const a = 1;"),
+      makeRepoFile("b.ts", "const b = 2;"),
+    ]),
+    chunks: [
+      makeChunk("a.ts", "const a = 1;"),
+      makeChunk("b.ts", "const b = 2;"),
+    ],
+  });
+
+  await refreshPromise;
+
+  const state = useMeetHint.getState();
+
+  // b.ts should still be there (not clobbered by refresh using stale state)
+  const bFile = state.pack.files.find((f) => f.path === "b.ts");
+  assert.ok(bFile, "b.ts should not be clobbered by concurrent refresh");
+  assert.equal(bFile?.content, "const b = 2;", "b.ts content should be preserved");
+
+  // a.ts should be updated
+  const aFile = state.pack.files.find((f) => f.path === "a.ts");
+  assert.ok(aFile, "a.ts should exist");
+  assert.ok(aFile?.content.includes("999"), "a.ts should be updated");
+});
+
+test("refreshChangedFiles serializes overlapping calls", async () => {
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([
+      makeRepoFile("a.ts", "const a = 1;"),
+      makeRepoFile("b.ts", "const b = 1;"),
+    ]),
+    chunks: [],
+    watcherSpaceId: "test-space",
+  });
+
+  // Create handles that return different content
+  let aCallCount = 0;
+  let bCallCount = 0;
+
+  const handleA: DirectoryLike = {
+    name: "test-dir",
+    async *values() {
+      aCallCount++;
+      yield {
+        kind: "file" as const,
+        name: "a.ts",
+        getFile: async () => new File(["const a = 2;"], "a.ts"),
+      };
+    },
+  };
+
+  const handleB: DirectoryLike = {
+    name: "test-dir",
+    async *values() {
+      bCallCount++;
+      yield {
+        kind: "file" as const,
+        name: "b.ts",
+        getFile: async () => new File(["const b = 2;"], "b.ts"),
+      };
+    },
+  };
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+
+  // Start both refreshes concurrently
+  const [resultA, resultB] = await Promise.all([
+    refreshChangedFiles(handleA, ["a.ts"]),
+    refreshChangedFiles(handleB, ["b.ts"]),
+  ]);
+
+  // Both should succeed (no aborted paths)
+  assert.ok(!resultA.abortedPaths, "first refresh should succeed");
+  assert.ok(!resultB.abortedPaths, "second refresh should succeed");
+
+  const state = useMeetHint.getState();
+
+  // Both files should be updated
+  const aFile = state.pack.files.find((f) => f.path === "a.ts");
+  const bFile = state.pack.files.find((f) => f.path === "b.ts");
+  assert.ok(aFile?.content.includes("2"), "a.ts should be updated");
+  assert.ok(bFile?.content.includes("2"), "b.ts should be updated");
+});

@@ -443,30 +443,44 @@ export type ParsedFileResult =
   | { ok: true; content: string; language: string }
   | { ok: false; reason: string };
 
+export type ParseFileOptions = {
+  /** Whether to apply project-specific rules (default true) */
+  project?: boolean;
+  /** Skip path and size checks (useful when caller has already validated) */
+  skipChecks?: boolean;
+};
+
 /**
  * Parse a file's content using the same logic as packFromScan.
  * Handles office files (docx, xlsx, pptx, ppt), CSV, and plain text.
  *
  * @param path - File path for extension detection and language mapping
  * @param file - File object to read
- * @param project - Whether project-specific rules apply (default true)
+ * @param options - Parse options
  * @returns Parsed content or skip reason
  */
 export async function parseFileContent(
   path: string,
   file: File,
-  project = true,
+  options?: ParseFileOptions | boolean,
 ): Promise<ParsedFileResult> {
-  // Check path-based skip rules
-  const pathReason = pathSkipReason(path, project);
-  if (pathReason) {
-    return { ok: false, reason: pathReason };
-  }
+  // Support legacy boolean argument for `project`
+  const opts: ParseFileOptions = typeof options === "boolean" ? { project: options } : (options ?? {});
+  const project = opts.project ?? true;
+  const skipChecks = opts.skipChecks ?? false;
 
-  // Check size limits
-  const sizeReason = sizeSkipReason(path, file.size, project);
-  if (sizeReason) {
-    return { ok: false, reason: sizeReason };
+  if (!skipChecks) {
+    // Check path-based skip rules
+    const pathReason = pathSkipReason(path, project);
+    if (pathReason) {
+      return { ok: false, reason: pathReason };
+    }
+
+    // Check size limits
+    const sizeReason = sizeSkipReason(path, file.size, project);
+    if (sizeReason) {
+      return { ok: false, reason: sizeReason };
+    }
   }
 
   const ext = extOf(path);
@@ -796,36 +810,18 @@ export async function packFromScan(scan: FolderScan, options?: FolderLoadOptions
       skippedFiles.push({ path: item.path, reason });
       continue;
     }
-    // Use the shared per-file loader (skips path/size checks since capReason handles them here)
-    const ext = extOf(item.path);
-    let content = "";
-    try {
-      const buffer = await item.file.arrayBuffer();
-      if (isOfficeExt(ext) && ext !== "csv") {
-        content = await parseOfficeBuffer(ext, buffer);
-      } else {
-        content = decodeFileText(buffer);
-        if (!looksText(content)) {
-          skipLabels.add(SKIP_LABEL.binaries);
-          skippedFiles.push({ path: item.path, reason: SKIP_LABEL.binaries });
-          continue;
-        }
-        if (ext === "csv") content = parseCsvText(content);
+    // Use the shared per-file loader (skipChecks: capReason already validated size/count)
+    const result = await parseFileContent(item.path, item.file, { skipChecks: true });
+    if (!result.ok) {
+      skipLabels.add(result.reason);
+      skippedFiles.push({ path: item.path, reason: result.reason });
+      if (result.reason === SKIP_LABEL.failed) {
+        failed.push(item.path.split("/").pop() ?? item.path);
       }
-    } catch (error) {
-      console.warn(`Could not read ${item.path}`, error);
-      failed.push(item.path.split("/").pop() ?? item.path);
-      skipLabels.add(SKIP_LABEL.failed);
-      skippedFiles.push({ path: item.path, reason: SKIP_LABEL.failed });
-      continue;
-    }
-    if (!content.trim()) {
-      skipLabels.add(SKIP_LABEL.empty);
-      skippedFiles.push({ path: item.path, reason: SKIP_LABEL.empty });
       continue;
     }
     total += item.file.size;
-    packFiles.push({ path: item.path, language: langOf(item.path), content });
+    packFiles.push({ path: item.path, language: result.language, content: result.content });
   }
   if (!cancelled) options?.onRead?.(candidates.length, candidates.length);
 

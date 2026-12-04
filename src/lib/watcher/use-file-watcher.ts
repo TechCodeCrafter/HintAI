@@ -91,8 +91,9 @@ export function useFileWatcher(): UseFileWatcherReturn {
             const result = await refreshChangedFiles(watcherHandle, paths, boundSpaceId);
             // If refresh was aborted, re-queue paths for later
             if (result.abortedPaths && result.abortedPaths.length > 0) {
-              console.log(`[file-watcher] Re-queuing ${result.abortedPaths.length} aborted path(s)`);
-              watcher.requeuePaths(result.abortedPaths);
+              const reason = result.reason === "not-ready" ? "not-ready" : "armed";
+              console.log(`[file-watcher] Re-queuing ${result.abortedPaths.length} aborted path(s) (${reason})`);
+              watcher.requeuePaths(result.abortedPaths, reason);
             }
           })();
         }

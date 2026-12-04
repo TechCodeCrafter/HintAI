@@ -431,3 +431,68 @@ test("watcher requeuePaths deduplicates paths", async () => {
 
   watcher.stop();
 });
+
+test("watcher requeuePaths with not-ready reason replays on next poll", async () => {
+  const watcher = new FileWatcher();
+  const dir = createMockDirectory([
+    { name: "test.ts", lastModified: 1000, size: 10, content: "const a = 1;" },
+  ]);
+
+  const reindexCalls: string[][] = [];
+
+  await watcher.start(dir, {
+    onChangesDetected: () => {},
+    onReindexTriggered: (paths) => reindexCalls.push([...paths]),
+    canSwapPack: () => true,
+  });
+
+  // Queue paths as not-ready (should replay on next poll, not on resumeDeferred)
+  watcher.requeuePaths(["a.ts", "b.ts"], "not-ready");
+
+  // resumeDeferred should NOT replay not-ready paths
+  watcher.resumeDeferred();
+  assert.equal(reindexCalls.length, 0, "not-ready paths should not replay on resumeDeferred");
+
+  // Force a poll - should replay not-ready paths
+  watcher.forceCheck();
+  await new Promise((r) => setTimeout(r, 100));
+
+  assert.equal(reindexCalls.length, 1, "not-ready paths should replay on poll");
+  assert.ok(reindexCalls[0].includes("a.ts"), "should include a.ts");
+  assert.ok(reindexCalls[0].includes("b.ts"), "should include b.ts");
+
+  watcher.stop();
+});
+
+test("watcher not-ready paths are cleared on stop", async () => {
+  const watcher = new FileWatcher();
+  const dir = createMockDirectory([
+    { name: "test.ts", lastModified: 1000, size: 10, content: "const a = 1;" },
+  ]);
+
+  const reindexCalls: string[][] = [];
+
+  await watcher.start(dir, {
+    onChangesDetected: () => {},
+    onReindexTriggered: (paths) => reindexCalls.push([...paths]),
+    canSwapPack: () => true,
+  });
+
+  watcher.requeuePaths(["a.ts"], "not-ready");
+  watcher.stop();
+
+  // Start again
+  await watcher.start(dir, {
+    onChangesDetected: () => {},
+    onReindexTriggered: (paths) => reindexCalls.push([...paths]),
+    canSwapPack: () => true,
+  });
+
+  // Force poll - should NOT replay the old not-ready paths
+  watcher.forceCheck();
+  await new Promise((r) => setTimeout(r, 100));
+
+  assert.equal(reindexCalls.length, 0, "not-ready paths should be cleared on stop");
+
+  watcher.stop();
+});

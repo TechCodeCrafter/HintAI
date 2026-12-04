@@ -191,6 +191,8 @@ export class FileWatcher {
   private pollInFlight = false;
   private pausedForListen = false;
   private deferredChanges: string[] = [];
+  /** Paths that failed because context wasn't ready - replayed on each poll */
+  private notReadyPaths: string[] = [];
 
   get state(): FileWatcherState {
     return {
@@ -267,6 +269,7 @@ export class FileWatcher {
     this.snapshot.clear();
     this.pendingChanges.clear();
     this.deferredChanges = [];
+    this.notReadyPaths = [];
     this.callbacks = null;
     this.pollInFlight = false;
     this.pausedForListen = false;
@@ -298,6 +301,18 @@ export class FileWatcher {
         this.log({ action: "detected", paths: changed });
         this.callbacks?.onChangesDetected(changed);
         this.scheduleReindex();
+      }
+
+      // Replay not-ready paths on each poll (they may succeed now)
+      if (this.notReadyPaths.length > 0 && this.pendingChanges.size === 0) {
+        const paths = [...this.notReadyPaths];
+        this.notReadyPaths = [];
+        this.log({
+          action: "reindexed",
+          paths,
+          message: `Retrying ${paths.length} not-ready path(s)`,
+        });
+        this.callbacks?.onReindexTriggered(paths);
       }
 
       this.snapshot = result.snapshots;
@@ -366,22 +381,40 @@ export class FileWatcher {
   }
 
   /**
-   * Re-queue paths that were aborted during refresh (e.g., Listen armed mid-read).
-   * These will be replayed when resumeDeferred is called.
+   * Re-queue paths that were aborted during refresh.
+   * @param paths - The paths to re-queue
+   * @param reason - Why they were aborted: "not-ready" (context wasn't ready, replay on next poll)
+   *                 or "armed" (Listen was armed, replay when disarmed)
    */
-  requeuePaths(paths: string[]): void {
+  requeuePaths(paths: string[], reason?: "not-ready" | "armed"): void {
     if (paths.length === 0) return;
-    for (const path of paths) {
-      if (!this.deferredChanges.includes(path)) {
-        this.deferredChanges.push(path);
+
+    if (reason === "not-ready") {
+      // Not-ready paths are replayed on each poll
+      for (const path of paths) {
+        if (!this.notReadyPaths.includes(path)) {
+          this.notReadyPaths.push(path);
+        }
       }
+      this.log({
+        action: "skipped",
+        paths,
+        message: `Queued ${paths.length} path(s) for retry (context not ready)`,
+      });
+    } else {
+      // Armed/other paths are replayed when Listen disarms
+      for (const path of paths) {
+        if (!this.deferredChanges.includes(path)) {
+          this.deferredChanges.push(path);
+        }
+      }
+      this.pausedForListen = true;
+      this.log({
+        action: "skipped",
+        paths,
+        message: `Re-queued ${paths.length} aborted path(s) for later`,
+      });
     }
-    this.pausedForListen = true;
-    this.log({
-      action: "skipped",
-      paths,
-      message: `Re-queued ${paths.length} aborted path(s) for later`,
-    });
   }
 
   forceCheck(): void {
