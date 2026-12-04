@@ -142,14 +142,147 @@ const NOT_NAMED_ENTITIES = new Set([
 ]);
 
 /**
+ * Common English words that should never trigger the vocab guard.
+ * These are high-frequency words that appear in almost any codebase
+ * but don't indicate project-specific terminology.
+ */
+const COMMON_ENGLISH_STOPWORDS = new Set([
+  // Articles, prepositions, conjunctions
+  "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with",
+  "by", "from", "as", "is", "was", "are", "were", "been", "be", "have", "has", "had",
+  "do", "does", "did", "will", "would", "could", "should", "may", "might", "must",
+  "shall", "can", "need", "dare", "ought", "used", "get", "got", "getting",
+  // Pronouns
+  "i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us", "them",
+  "my", "your", "his", "its", "our", "their", "mine", "yours", "hers", "ours", "theirs",
+  "this", "that", "these", "those", "who", "whom", "which", "what", "whose",
+  // Common verbs
+  "use", "using", "used", "make", "made", "making", "take", "took", "taken", "taking",
+  "give", "gave", "given", "giving", "find", "found", "finding", "think", "thought",
+  "know", "knew", "known", "knowing", "see", "saw", "seen", "seeing", "want", "wanted",
+  "look", "looked", "looking", "ask", "asked", "asking", "tell", "told", "telling",
+  "call", "called", "calling", "try", "tried", "trying", "leave", "left", "leaving",
+  "put", "putting", "mean", "meant", "meaning", "keep", "kept", "keeping", "let",
+  "begin", "began", "begun", "seem", "seemed", "seeming", "help", "helped", "helping",
+  "show", "showed", "shown", "showing", "hear", "heard", "hearing", "play", "played",
+  "run", "ran", "running", "move", "moved", "moving", "live", "lived", "living",
+  "believe", "believed", "hold", "held", "holding", "bring", "brought", "bringing",
+  "happen", "happened", "write", "wrote", "written", "provide", "provided", "sit",
+  "stand", "stood", "lose", "lost", "pay", "paid", "meet", "met", "include", "included",
+  "continue", "continued", "set", "learn", "learned", "change", "changed", "lead", "led",
+  "understand", "understood", "watch", "watched", "follow", "followed", "stop", "stopped",
+  "create", "created", "speak", "spoke", "spoken", "read", "allow", "allowed", "add",
+  "added", "spend", "spent", "grow", "grew", "grown", "open", "opened", "walk", "walked",
+  "win", "won", "offer", "offered", "remember", "remembered", "love", "loved", "consider",
+  "appear", "appeared", "buy", "bought", "wait", "waited", "serve", "served", "die", "died",
+  "send", "sent", "expect", "expected", "build", "built", "stay", "stayed", "fall", "fell",
+  "cut", "reach", "reached", "kill", "killed", "remain", "remained", "suggest", "suggested",
+  "raise", "raised", "pass", "passed", "sell", "sold", "require", "required", "report",
+  "decide", "decided", "pull", "pulled", "choose", "chose", "chosen", "handle", "handled",
+  // Common adjectives
+  "good", "new", "first", "last", "long", "great", "little", "own", "other", "old",
+  "right", "big", "high", "different", "small", "large", "next", "early", "young",
+  "important", "few", "public", "bad", "same", "able", "best", "better", "sure",
+  "free", "true", "false", "full", "special", "easy", "clear", "recent", "certain",
+  "personal", "open", "red", "black", "white", "blue", "green", "single", "simple",
+  "real", "whole", "current", "likely", "general", "specific", "common", "local",
+  // Common nouns (generic)
+  "time", "year", "people", "way", "day", "man", "thing", "woman", "life", "child",
+  "world", "school", "state", "family", "student", "group", "country", "problem",
+  "hand", "part", "place", "case", "week", "company", "system", "program", "question",
+  "work", "government", "number", "night", "point", "home", "water", "room", "mother",
+  "area", "money", "story", "fact", "month", "lot", "right", "study", "book", "eye",
+  "job", "word", "business", "issue", "side", "kind", "head", "house", "service",
+  "friend", "father", "power", "hour", "game", "line", "end", "member", "law", "car",
+  "city", "community", "name", "president", "team", "minute", "idea", "kid", "body",
+  "information", "back", "parent", "face", "others", "level", "office", "door", "health",
+  "person", "art", "war", "history", "party", "result", "change", "morning", "reason",
+  "research", "girl", "guy", "moment", "air", "teacher", "force", "education", "foot",
+  "boy", "age", "policy", "process", "music", "market", "sense", "nation", "plan",
+  "college", "interest", "death", "experience", "effect", "effort", "control", "value",
+  // Programming generic terms
+  "code", "file", "data", "type", "class", "function", "method", "value", "object",
+  "array", "list", "string", "number", "boolean", "null", "undefined", "true", "false",
+  "return", "import", "export", "const", "let", "var", "async", "await", "promise",
+  "callback", "event", "error", "exception", "try", "catch", "throw", "finally",
+  "if", "else", "switch", "case", "default", "for", "while", "loop", "break", "continue",
+  "new", "delete", "typeof", "instanceof", "void", "this", "super", "extends", "implements",
+  "interface", "abstract", "public", "private", "protected", "static", "final", "override",
+  "get", "set", "property", "attribute", "field", "variable", "parameter", "argument",
+  "input", "output", "result", "response", "request", "query", "filter", "sort", "map",
+  "reduce", "find", "each", "every", "some", "none", "all", "any", "first", "last",
+  "index", "key", "item", "element", "node", "tree", "graph", "path", "route", "url",
+  "config", "option", "setting", "flag", "mode", "status", "state", "context", "scope",
+  "module", "package", "library", "framework", "component", "service", "controller",
+  "model", "view", "template", "layout", "style", "theme", "color", "size", "width",
+  "height", "length", "count", "total", "sum", "average", "max", "min", "limit", "offset",
+  "start", "end", "begin", "finish", "init", "setup", "cleanup", "reset", "clear", "load",
+  "save", "read", "write", "update", "delete", "create", "insert", "remove", "add", "push",
+  "pop", "shift", "unshift", "slice", "splice", "concat", "join", "split", "trim", "replace",
+  "match", "test", "search", "parse", "format", "encode", "decode", "serialize", "deserialize",
+  "validate", "verify", "check", "assert", "expect", "should", "must", "can", "may", "will",
+  // More programming terms
+  "retry", "retries", "retrying", "timeout", "timeouts", "cache", "caches", "caching", "cached",
+  "queue", "queues", "queued", "queueing", "worker", "workers", "job", "jobs", "task", "tasks",
+  "handler", "handlers", "listener", "listeners", "callback", "callbacks", "hook", "hooks",
+  "middleware", "middlewares", "plugin", "plugins", "extension", "extensions",
+  "async", "sync", "concurrent", "parallel", "sequential", "batch", "batches", "batching",
+  "log", "logs", "logging", "logger", "debug", "debugging", "trace", "tracing", "monitor",
+  "metric", "metrics", "alert", "alerts", "notify", "notification", "notifications",
+  "auth", "authentication", "authorization", "token", "tokens", "session", "sessions",
+  "user", "users", "admin", "admins", "role", "roles", "permission", "permissions",
+  "api", "apis", "endpoint", "endpoints", "route", "routes", "routing", "router",
+  "client", "clients", "server", "servers", "host", "hosts", "port", "ports",
+  "database", "databases", "table", "tables", "column", "columns", "row", "rows",
+  "schema", "schemas", "migration", "migrations", "seed", "seeds", "seeding",
+  "deploy", "deploys", "deployment", "deployments", "release", "releases", "version", "versions",
+  "env", "environment", "environments", "prod", "production", "dev", "development", "staging",
+  "test", "tests", "testing", "spec", "specs", "unit", "integration", "e2e", "end",
+  "mock", "mocks", "mocking", "stub", "stubs", "stubbing", "fake", "fakes", "fixture", "fixtures",
+  "export", "exports", "exporting", "import", "imports", "importing", "require", "requires",
+  "build", "builds", "building", "compile", "compiles", "compiling", "bundle", "bundles",
+]);
+
+/**
+ * Checks if a word is a distinctive pack term (not a common English word).
+ * Only these should trigger the vocab guard:
+ * - Identifiers (camelCase, snake_case, kebab-case patterns)
+ * - Proper nouns / capitalized terms
+ * - Words that aren't in the common English stoplist
+ */
+function isDistinctivePackTerm(word: string): boolean {
+  const lower = word.toLowerCase();
+  
+  // Skip if it's a common English word
+  if (COMMON_ENGLISH_STOPWORDS.has(lower)) return false;
+  
+  // Skip if it's a known tech term
+  if (NOT_NAMED_ENTITIES.has(lower)) return false;
+  
+  // Identifiers with underscores or hyphens are distinctive (snake_case, kebab-case)
+  if (word.includes("_") || word.includes("-")) return true;
+  
+  // CamelCase identifiers are distinctive (has lowercase followed by uppercase)
+  if (/[a-z][A-Z]/.test(word)) return true;
+  
+  // All-caps abbreviations (3+ chars) are distinctive
+  if (/^[A-Z]{3,}$/.test(word)) return true;
+  
+  // Short words (< 4 chars) that aren't identifiers are likely common terms
+  if (word.length < 4) return false;
+  
+  // This word is in the pack but not in stoplists - it's distinctive
+  return true;
+}
+
+/**
  * Detects named entities (company/product names) in the query.
  * Returns true if there's a capitalized word that looks like a proper noun,
- * OR if a word (case-insensitive) appears in the pack vocabulary.
+ * OR if a distinctive pack term appears in the query.
  *
  * @param query The question text
- * @param vocab Optional pack vocabulary (lowercase words). If a word from the
- *              query exists in vocab, it's likely a project-specific term that
- *              must not be made up.
+ * @param vocab Optional pack vocabulary (lowercase words). Only distinctive
+ *              terms from the vocab (not common English words) will trigger.
  */
 function containsNamedEntity(query: string, vocab?: Set<string>): boolean {
   const words = query.split(/\s+/);
@@ -157,11 +290,10 @@ function containsNamedEntity(query: string, vocab?: Set<string>): boolean {
     const word = words[i].replace(/[?.!,;:'"()]+/g, "");
     if (word.length < 2) continue;
     
-    // If vocab is provided, check case-insensitive match
-    // This catches "acme" even when not capitalized
+    // If vocab is provided, check case-insensitive match for distinctive terms
     if (vocab && vocab.has(word.toLowerCase())) {
-      // But skip very common programming terms that are likely in any codebase
-      if (!NOT_NAMED_ENTITIES.has(word.toLowerCase())) {
+      // Only block if this is a distinctive pack term, not a common word
+      if (isDistinctivePackTerm(word)) {
         return true;
       }
     }
@@ -172,6 +304,8 @@ function containsNamedEntity(query: string, vocab?: Set<string>): boolean {
       if (NOT_NAMED_ENTITIES.has(word.toLowerCase())) continue;
       // Skip common pronouns and articles
       if (/^(I|A|An|The|It|Is|Are|Was|Were|Do|Does|Did|Can|Could|Would|Will|Has|Have|Had)$/.test(word)) continue;
+      // Skip common English words
+      if (COMMON_ENGLISH_STOPWORDS.has(word.toLowerCase())) continue;
       // This looks like a named entity (company name, product name, etc.)
       return true;
     }

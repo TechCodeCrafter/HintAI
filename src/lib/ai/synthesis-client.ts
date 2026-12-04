@@ -223,6 +223,13 @@ Style requirements (CRITICAL - follow exactly):
 - Be direct and specific, not vague or hedging
 - Keep it brief - 3-5 sentences total
 
+Content restrictions (CRITICAL):
+- Do NOT state specific numbers, percentages, dates, or deadlines
+- Do NOT make claims about the user's company, team, product, or project
+- Do NOT invent metrics, SLAs, pricing, or configuration values
+- Speak only in general engineering terms and common industry practices
+- If a question requires specific facts about their system, say you'd need to check their docs
+
 You are NOT answering from any loaded files or documentation. This is general reasoning and advice based on common engineering knowledge and best practices.`;
   }
   return "Follow the user instructions exactly. Use only the document chunks in the prompt. Never use general knowledge. Reply with only the spoken answer or INSUFFICIENT.";

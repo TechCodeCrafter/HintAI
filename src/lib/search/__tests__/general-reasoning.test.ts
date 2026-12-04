@@ -423,3 +423,88 @@ test("simple comparison questions get Tier 2", () => {
     "company name comparison should stay silent (named entity)",
   );
 });
+
+test("vocab guard distinguishes distinctive terms from common words", () => {
+  const noHits: Hit[] = [];
+  
+  // Simulate a realistic pack vocabulary that includes both:
+  // - Common words that appear in any codebase: "use", "handle", "data", "config"
+  // - Distinctive project terms: "acme", "retry_cap", "buildMerchantExport"
+  const realisticVocab = new Set([
+    // Common words that should NOT block Tier 2
+    "use", "using", "handle", "data", "config", "value", "result", "error",
+    "file", "path", "name", "type", "code", "test", "build", "run", "get", "set",
+    "should", "would", "could", "make", "find", "check", "create", "update",
+    // Distinctive project terms that SHOULD block Tier 2
+    "acme",              // company name (lowercase in code/comments)
+    "retry_cap",         // snake_case identifier
+    "buildmerchantexport", // camelCase identifier (lowercased in vocab)
+    "northstar",         // project name
+    "settlement_guard",  // snake_case identifier
+  ]);
+  
+  // General questions with common vocab words should still get Tier 2
+  assert.equal(
+    shouldTryTier2("Should we use Postgres or Mongo?", noHits, realisticVocab),
+    true,
+    "general question should get Tier 2 even when 'use' is in pack vocab",
+  );
+  
+  assert.equal(
+    shouldTryTier2("How should we handle errors?", noHits, realisticVocab),
+    true,
+    "general question should get Tier 2 even when 'handle' and 'errors' are in vocab",
+  );
+  
+  // Questions mentioning distinctive pack terms should stay silent
+  assert.equal(
+    shouldTryTier2("Should we tell acme about the outage?", noHits, realisticVocab),
+    false,
+    "question mentioning 'acme' (distinctive term in pack) should stay silent",
+  );
+  
+  assert.equal(
+    shouldTryTier2("What's the retry_cap set to?", noHits, realisticVocab),
+    false,
+    "question mentioning 'retry_cap' (snake_case identifier) should stay silent",
+  );
+  
+  assert.equal(
+    shouldTryTier2("How does buildMerchantExport work?", noHits, realisticVocab),
+    false,
+    "question mentioning camelCase identifier should stay silent",
+  );
+});
+
+test("vocab guard with real packVocabulary from NORTHSTAR pack", async () => {
+  const noHits: Hit[] = [];
+  
+  // Import the real packVocabulary function and NORTHSTAR pack
+  const { packVocabulary, buildChunks } = await import("../retrieve.ts");
+  const { NORTHSTAR } = await import("../../repo/northstar.ts");
+  
+  const chunks = buildChunks(NORTHSTAR);
+  const realVocab = packVocabulary(chunks);
+  
+  // General engineering questions should get Tier 2 with real pack vocab
+  assert.equal(
+    shouldTryTier2("Should we use Postgres or Mongo?", noHits, realVocab),
+    true,
+    "general database question should get Tier 2 with real pack vocab",
+  );
+  
+  assert.equal(
+    shouldTryTier2("What's the best way to handle retries?", noHits, realVocab),
+    true,
+    "general retry question should get Tier 2 with real pack vocab",
+  );
+  
+  // But questions about specific pack content should stay silent
+  // "northstar" is the project name and should be in vocab
+  assert.ok(realVocab.has("northstar"), "northstar should be in NORTHSTAR pack vocab");
+  assert.equal(
+    shouldTryTier2("What does the Northstar project do?", noHits, realVocab),
+    false,
+    "question about 'Northstar' (project name in pack) should stay silent",
+  );
+});
