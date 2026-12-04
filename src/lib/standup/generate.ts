@@ -19,7 +19,7 @@ LINE 1 (Yesterday): Summarize the commits and notes provided. Use ONLY what is i
 
 LINE 2 (Today): ONLY write about today's plans if the notes explicitly mention plans, next steps, or "today" items. If notes say nothing about today's plans, output exactly: Today: …
 
-LINE 3 (Blockers): ONLY write about blockers if the notes explicitly mention blockers, questions, or issues. If notes say nothing about blockers, output exactly: Blockers: none noted.
+LINE 3 (Blockers): ONLY write about blockers if the notes explicitly mention blockers, questions, or issues. If notes say nothing about blockers, output exactly: Blockers: …
 
 Rules:
 - Write in first person as the engineer
@@ -84,46 +84,128 @@ function buildPrompt(
     parts.push("NOTE: The notes do NOT mention today's plans, so LINE 2 must be exactly: Today: …");
   }
   if (!hasBlockerContent) {
-    parts.push("NOTE: The notes do NOT mention blockers, so LINE 3 must be exactly: Blockers: none noted.");
+    parts.push("NOTE: The notes do NOT mention blockers, so LINE 3 must be exactly: Blockers: …");
   }
 
   return parts.join("\n");
 }
 
-/** Post-check: ensure lines 2 and 3 have placeholders if no supporting content. */
+/** Extract meaningful tokens from text (lowercase, 3+ chars, no stopwords). */
+export function extractTokens(text: string): Set<string> {
+  const stopwords = new Set([
+    "the", "and", "for", "are", "but", "not", "you", "all", "can", "had", "her",
+    "was", "one", "our", "out", "has", "his", "how", "its", "may", "new", "now",
+    "old", "see", "way", "who", "did", "get", "got", "let", "put", "say", "she",
+    "too", "use", "been", "call", "each", "find", "from", "have", "here", "just",
+    "made", "make", "more", "most", "much", "must", "need", "some", "than", "that",
+    "them", "then", "they", "this", "very", "what", "when", "will", "with", "work",
+    "about", "after", "being", "could", "doing", "going", "other", "their", "there",
+    "these", "thing", "think", "those", "which", "would", "working", "yesterday",
+    "today", "blocker", "blockers",
+  ]);
+  const words = text.toLowerCase().match(/\b[a-z]{3,}\b/g) ?? [];
+  return new Set(words.filter((w) => !stopwords.has(w)));
+}
+
+/** Check if outputLine has meaningful token overlap with sourceTexts. */
+export function hasTokenOverlap(outputLine: string, sourceTexts: string[]): boolean {
+  const outputTokens = extractTokens(outputLine);
+  if (outputTokens.size === 0) return false;
+
+  const sourceTokens = new Set<string>();
+  for (const source of sourceTexts) {
+    for (const token of extractTokens(source)) {
+      sourceTokens.add(token);
+    }
+  }
+
+  let overlap = 0;
+  for (const token of outputTokens) {
+    if (sourceTokens.has(token)) overlap++;
+  }
+
+  return overlap >= 1 && overlap / outputTokens.size >= 0.3;
+}
+
+/** Create a plain list of commit subjects for fallback. */
+export function commitSubjectsFallback(commits: RepoCommit[]): string {
+  if (commits.length === 0) return "No commits to report.";
+  const subjects = commits.slice(0, 5).map((c) => c.message.split("\n")[0].trim());
+  return subjects.join("; ");
+}
+
+export type ValidateInput = {
+  commits: RepoCommit[];
+  notes: Array<{ content: string; createdAt: number }>;
+  hasTodayContent: boolean;
+  hasBlockerContent: boolean;
+};
+
+/**
+ * Post-check: parse model output by labels (Yesterday/Today/Blockers),
+ * verify content references only source material, replace invalid lines with placeholders.
+ */
 export function enforceNoInvention(
   text: string,
   hasTodayContent: boolean,
   hasBlockerContent: boolean,
+  input?: ValidateInput,
 ): string {
-  const lines = text.split("\n").filter((line) => line.trim());
+  const rawLines = text.split("\n").filter((line) => line.trim());
 
-  if (lines.length < 1) return text;
+  const labeled: { yesterday?: string; today?: string; blockers?: string } = {};
+  const unlabeled: string[] = [];
 
-  if (lines.length >= 2 && !hasTodayContent) {
-    const line2 = lines[1].toLowerCase();
-    const isPlaceholder = line2.startsWith("today:") && line2.includes("…");
-    if (!isPlaceholder) {
-      lines[1] = "Today: …";
+  for (const line of rawLines) {
+    const lower = line.toLowerCase().trim();
+    if (lower.startsWith("yesterday:")) {
+      labeled.yesterday = line.replace(/^yesterday:\s*/i, "").trim();
+    } else if (lower.startsWith("today:")) {
+      labeled.today = line.replace(/^today:\s*/i, "").trim();
+    } else if (lower.startsWith("blocker:") || lower.startsWith("blockers:")) {
+      labeled.blockers = line.replace(/^blockers?:\s*/i, "").trim();
+    } else {
+      unlabeled.push(line);
     }
   }
 
-  if (lines.length >= 3 && !hasBlockerContent) {
-    const line3 = lines[2].toLowerCase();
-    const isPlaceholder =
-      (line3.startsWith("blockers:") || line3.startsWith("blocker:")) &&
-      (line3.includes("none") || line3.includes("…"));
-    if (!isPlaceholder) {
-      lines[2] = "Blockers: none noted.";
+  let line1 = labeled.yesterday ?? unlabeled[0] ?? "";
+  let line2 = labeled.today ?? unlabeled[1] ?? "";
+  let line3 = labeled.blockers ?? unlabeled[2] ?? "";
+
+  if (input) {
+    const commitTexts = input.commits.map((c) => c.message);
+    const noteTexts = input.notes.map((n) => n.content);
+    const allSources = [...commitTexts, ...noteTexts];
+
+    if (line1 && !hasTokenOverlap(line1, allSources)) {
+      line1 = commitSubjectsFallback(input.commits);
+    }
+
+    if (!hasTodayContent || (line2 && !hasTokenOverlap(line2, noteTexts))) {
+      line2 = "…";
+    }
+
+    if (!hasBlockerContent || (line3 && !hasTokenOverlap(line3, noteTexts))) {
+      line3 = "…";
+    }
+  } else {
+    if (!hasTodayContent) {
+      const isPlaceholder = line2.toLowerCase().includes("…");
+      if (!isPlaceholder) line2 = "…";
+    }
+
+    if (!hasBlockerContent) {
+      const isPlaceholder = line3.toLowerCase().includes("…");
+      if (!isPlaceholder) line3 = "…";
     }
   }
 
-  while (lines.length < 3) {
-    if (lines.length === 1) lines.push("Today: …");
-    else if (lines.length === 2) lines.push("Blockers: none noted.");
-  }
+  if (!line1) line1 = "No commits to report.";
+  if (!line2) line2 = "…";
+  if (!line3) line3 = "…";
 
-  return lines.slice(0, 3).join("\n");
+  return `${line1}\nToday: ${line2}\nBlockers: ${line3}`;
 }
 
 /**
@@ -292,7 +374,12 @@ export async function generateStandup(
     };
   }
 
-  const enforced = enforceNoInvention(raw.trim(), hasTodayContent, hasBlockerContent);
+  const enforced = enforceNoInvention(raw.trim(), hasTodayContent, hasBlockerContent, {
+    commits: filteredCommits,
+    notes: filteredNotes,
+    hasTodayContent,
+    hasBlockerContent,
+  });
 
   const draft: StandupDraft = {
     text: enforced,

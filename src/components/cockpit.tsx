@@ -30,6 +30,7 @@ import { ActivityLogDialog } from "@/components/activity-log-dialog";
 import { useActivityLogSync } from "@/lib/activity-log/use-activity-log-sync";
 import { AnswerFeedback } from "@/components/answer-feedback";
 import { StandupButton } from "@/components/standup-button";
+import { CockpitStandupDialog } from "@/components/cockpit-standup-dialog";
 import { SearchDetailsPanel, SearchDetailsToggle } from "@/components/search-details";
 import { SilenceReason } from "@/components/silence-reason";
 import { ApiKeySettings } from "@/components/api-key-settings";
@@ -751,6 +752,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
         feature={upgradeFeature}
         onClose={clearUpgrade}
       />
+      <CockpitStandupDialog />
       <ActivityLogDialog
         open={activityLogOpen}
         onClose={() => setActivityLogOpen(false)}

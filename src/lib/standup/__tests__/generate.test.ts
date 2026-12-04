@@ -10,6 +10,9 @@ import {
   notesHaveTodayContent,
   notesHaveBlockerContent,
   enforceNoInvention,
+  extractTokens,
+  hasTokenOverlap,
+  commitSubjectsFallback,
 } from "../generate.ts";
 import type { RepoCommit } from "../types.ts";
 
@@ -215,6 +218,55 @@ test("notesHaveBlockerContent detects blocker/issue keywords", () => {
   assert.ok(!notesHaveBlockerContent(undefined));
 });
 
+test("extractTokens removes stopwords and short words", () => {
+  const tokens = extractTokens("I am working on the authentication feature for API");
+  assert.ok(tokens.has("authentication"));
+  assert.ok(tokens.has("feature"));
+  assert.ok(!tokens.has("the"));
+  assert.ok(!tokens.has("on"));
+  assert.ok(!tokens.has("am"));
+});
+
+test("hasTokenOverlap returns true when output references source", () => {
+  assert.ok(hasTokenOverlap(
+    "Implemented the authentication module",
+    ["feat: add authentication module", "Updated login flow"],
+  ));
+});
+
+test("hasTokenOverlap returns false when no overlap", () => {
+  assert.ok(!hasTokenOverlap(
+    "Worked on something completely different",
+    ["feat: add authentication module"],
+  ));
+});
+
+test("commitSubjectsFallback returns semicolon-separated list", () => {
+  const commits = [
+    makeCommit({ sha: "1", message: "feat: add auth" }),
+    makeCommit({ sha: "2", message: "fix: bug in login" }),
+  ];
+  const result = commitSubjectsFallback(commits);
+  assert.ok(result.includes("feat: add auth"));
+  assert.ok(result.includes("fix: bug in login"));
+  assert.ok(result.includes(";"));
+});
+
+test("commitSubjectsFallback returns message for empty commits", () => {
+  assert.equal(commitSubjectsFallback([]), "No commits to report.");
+});
+
+test("enforceNoInvention parses labeled lines by label not position", () => {
+  const model = "Today: Review PRs\nYesterday: Fixed auth bug\nBlockers: Waiting on design";
+  const result = enforceNoInvention(model, true, true);
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0], "Fixed auth bug");
+  assert.ok(lines[1].includes("Review PRs"));
+  assert.ok(lines[2].includes("Waiting on design"));
+});
+
 test("enforceNoInvention replaces line 2 with placeholder when no today content", () => {
   const model = "I worked on the API.\nI will finish the feature.\nNo blockers.";
   const result = enforceNoInvention(model, false, true);
@@ -230,17 +282,7 @@ test("enforceNoInvention replaces line 3 with placeholder when no blocker conten
   const lines = result.split("\n");
 
   assert.equal(lines.length, 3);
-  assert.equal(lines[2], "Blockers: none noted.");
-});
-
-test("enforceNoInvention keeps existing placeholders", () => {
-  const model = "I worked on the API.\nToday: …\nBlockers: none noted.";
-  const result = enforceNoInvention(model, false, false);
-  const lines = result.split("\n");
-
-  assert.equal(lines.length, 3);
-  assert.equal(lines[1], "Today: …");
-  assert.equal(lines[2], "Blockers: none noted.");
+  assert.equal(lines[2], "Blockers: …");
 });
 
 test("enforceNoInvention pads short output to 3 lines", () => {
@@ -250,24 +292,51 @@ test("enforceNoInvention pads short output to 3 lines", () => {
 
   assert.equal(lines.length, 3);
   assert.equal(lines[1], "Today: …");
-  assert.equal(lines[2], "Blockers: none noted.");
+  assert.equal(lines[2], "Blockers: …");
 });
 
-test("enforceNoInvention keeps content when notes support it", () => {
-  const model = "I worked on the API.\nToday I'll review the PR.\nBlocked on deployment access.";
-  const result = enforceNoInvention(model, true, true);
+test("enforceNoInvention with input validates token overlap", () => {
+  const commits = [makeCommit({ sha: "1", message: "feat: add authentication module" })];
+  const notes = [{ content: "Need to review the API changes", createdAt: now }];
+
+  const model = "Yesterday: Implemented authentication module\nToday: Review API changes\nBlockers: …";
+  const result = enforceNoInvention(model, true, false, {
+    commits,
+    notes,
+    hasTodayContent: true,
+    hasBlockerContent: false,
+  });
   const lines = result.split("\n");
 
   assert.equal(lines.length, 3);
-  assert.equal(lines[0], "I worked on the API.");
-  assert.equal(lines[1], "Today I'll review the PR.");
-  assert.equal(lines[2], "Blocked on deployment access.");
+  assert.ok(lines[0].includes("authentication"));
+  assert.ok(lines[1].includes("API") || lines[1].includes("review"));
+  assert.equal(lines[2], "Blockers: …");
 });
 
-test("enforceNoInvention truncates to exactly 3 lines", () => {
+test("enforceNoInvention falls back to commit subjects when no overlap", () => {
+  const commits = [makeCommit({ sha: "1", message: "feat: add authentication module" })];
+  const notes: Array<{ content: string; createdAt: number }> = [];
+
+  const model = "Yesterday: Invented something not in commits\nToday: …\nBlockers: …";
+  const result = enforceNoInvention(model, false, false, {
+    commits,
+    notes,
+    hasTodayContent: false,
+    hasBlockerContent: false,
+  });
+  const lines = result.split("\n");
+
+  assert.equal(lines.length, 3);
+  assert.ok(lines[0].includes("feat: add authentication module"));
+});
+
+test("enforceNoInvention outputs exactly 3 lines with Today/Blockers labels", () => {
   const model = "Line 1.\nLine 2.\nLine 3.\nLine 4.";
   const result = enforceNoInvention(model, true, true);
   const lines = result.split("\n");
 
   assert.equal(lines.length, 3);
+  assert.ok(lines[1].startsWith("Today:"));
+  assert.ok(lines[2].startsWith("Blockers:"));
 });
