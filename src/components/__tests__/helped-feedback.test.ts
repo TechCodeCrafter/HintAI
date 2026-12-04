@@ -171,9 +171,10 @@ test("answerKindFromCard returns cited for docs mode only", () => {
   assert.equal(answerKindFromCard({ say: "text", answerMode: "docs" }), "cited");
 });
 
-test("answerKindFromCard returns reasoned for explained/synthesized/generated modes", () => {
+test("answerKindFromCard returns reasoned for explained/synthesized/reasoned/generated modes", () => {
   assert.equal(answerKindFromCard({ say: "text", answerMode: "explained" }), "reasoned");
   assert.equal(answerKindFromCard({ say: "text", answerMode: "synthesized" }), "reasoned");
+  assert.equal(answerKindFromCard({ say: "text", answerMode: "reasoned" }), "reasoned");
   assert.equal(answerKindFromCard({ say: "text", answerMode: "generated" }), "reasoned");
 });
 

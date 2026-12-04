@@ -1,7 +1,7 @@
 import { llmDebug } from "../debug.ts";
 import { getDefaultModel, getModelById, type ModelOption, type ModelProvider, type ProviderKeys } from "./models.ts";
-
-export type SpeakPolicy = "extract" | "synthesize" | "explain";
+import { type SpeakPolicy, normalizePolicy } from "./speak-policy.ts";
+export { type SpeakPolicy, normalizePolicy } from "./speak-policy.ts";
 
 function envKey(provider: ModelProvider): string | undefined {
   if (provider === "openai") return process.env.OPENAI_API_KEY;
@@ -207,6 +207,30 @@ function systemFor(policy: SpeakPolicy): string {
   // document chunks to quote from and no INSUFFICIENT to fall back on.
   if (policy === "explain") {
     return "Follow the user instructions exactly. Explain only the code in the prompt. Never use general knowledge about what code with these names usually does. Reply with only the spoken explanation.";
+  }
+  // General reasoning policy for Tier 2: not grounded in documents, uses
+  // engineering knowledge. The prompt carries style instructions.
+  if (policy === "reasoning") {
+    return `You are a senior engineer having a conversation with a colleague.
+
+Style requirements (CRITICAL - follow exactly):
+- Start by conceding or acknowledging the other person's perspective or the complexity of their question
+- Provide 2-3 alternatives or approaches with brief tradeoffs for each
+- End with a clear recommendation
+- Write in prose paragraphs only - absolutely no bullet points, numbered lists, or markdown formatting
+- Never say "Great question" or similar AI pleasantries
+- Use a natural, conversational tone like you're talking to a peer over coffee
+- Be direct and specific, not vague or hedging
+- Keep it brief - 3-5 sentences total
+
+Content restrictions (CRITICAL):
+- Do NOT state specific numbers, percentages, dates, or deadlines
+- Do NOT make claims about the user's company, team, product, or project
+- Do NOT invent metrics, SLAs, pricing, or configuration values
+- Speak only in general engineering terms and common industry practices
+- If a question requires specific facts about their system, say you'd need to check their docs
+
+You are NOT answering from any loaded files or documentation. This is general reasoning and advice based on common engineering knowledge and best practices.`;
   }
   return "Follow the user instructions exactly. Use only the document chunks in the prompt. Never use general knowledge. Reply with only the spoken answer or INSUFFICIENT.";
 }

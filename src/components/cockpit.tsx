@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  Calendar,
   Check,
   ChevronDown,
   ClipboardList,
@@ -26,6 +27,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { HelpedFeedback, answerKindFromCard } from "@/components/helped-feedback";
+import { ActivityLogDialog } from "@/components/activity-log-dialog";
+import { useActivityLogSync } from "@/lib/activity-log/use-activity-log-sync";
 import { SearchDetailsPanel, SearchDetailsToggle } from "@/components/search-details";
 import { SilenceReason } from "@/components/silence-reason";
 import { ApiKeySettings } from "@/components/api-key-settings";
@@ -60,9 +63,11 @@ import { pathExcluded } from "@/lib/context/exclusions";
 import { isPdfSource } from "@/lib/context/types";
 import {
   EXPLAINED_NOTE,
+  REASONED_NOTE,
   cardUsedEvidence,
   isExplainedAnswer,
   isGeneratedAnswer,
+  isReasonedAnswer,
   receiptKicker,
 } from "@/lib/search/answer-mode";
 import { VerifiedCitations } from "@/components/verified-citations";
@@ -118,6 +123,8 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const setOverlay = useMeetHint((s) => s.setOverlay);
   const autoAnswer = useMeetHint((s) => s.autoAnswer);
   const setAutoAnswer = useMeetHint((s) => s.setAutoAnswer);
+  const allowTypedReasoning = useMeetHint((s) => s.allowTypedReasoning);
+  const setAllowTypedReasoning = useMeetHint((s) => s.setAllowTypedReasoning);
   const activeSpaceId = useMeetHint((s) => s.activeSpaceId);
   const authorizedSourceIds = useMeetHint((s) => s.authorizedSourceIds);
   const contextStatus = useMeetHint((s) => s.contextStatus);
@@ -136,6 +143,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const openAudit = useMeetHint((s) => s.openAudit);
   const answerHistory = useMeetHint((s) => s.answerHistory);
   const { ready: vaultReady } = useAccountVaultReady();
+  useActivityLogSync();
   const folderPicker = useFolderPicker();
   const filesRef = useRef<HTMLInputElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);
@@ -146,6 +154,13 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const [looked, setLooked] = useState<ConsideredFile | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
+  const [activityLogOpen, setActivityLogOpen] = useState(false);
+  const handleActivityLogEntriesChange = useCallback(
+    (entries: import("@/lib/activity-log/types").ActivityLogEntry[]) => {
+      useMeetHint.getState().updateActivityLogFiles(entries);
+    },
+    [],
+  );
   const [mobilePane, setMobilePane] = useState<MobilePane>("room");
   const [adding, setAdding] = useState(false);
   // Until boot finishes, the store may still hold the demo pack or the last
@@ -447,6 +462,23 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
             <Button
               variant="quiet"
               size="sm"
+              data-testid="allow-reasoning-toggle"
+              aria-pressed={allowTypedReasoning}
+              aria-label={allowTypedReasoning ? "General reasoning on" : "General reasoning off"}
+              title="When files have no answer, offer general reasoning for typed questions (not live meetings)"
+              disabled={!searchReady}
+              className={allowTypedReasoning ? "border-transparent bg-accent-soft text-fg" : undefined}
+              onClick={() => setAllowTypedReasoning(!allowTypedReasoning)}
+            >
+              <span
+                className={cn("size-1.5 rounded-full", allowTypedReasoning ? "bg-accent" : "bg-gutter")}
+                aria-hidden="true"
+              />
+              <span className="hidden lg:inline">General reasoning</span>
+            </Button>
+            <Button
+              variant="quiet"
+              size="sm"
               data-testid="audit-meeting"
               aria-pressed={auditOpen}
               aria-label="Audit this meeting"
@@ -522,6 +554,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
                 onOverlay={() => setOverlay(!overlay)}
                 onReview={playing ? stopMeeting : playMeeting}
                 onKeys={() => setKeysOpen(true)}
+                onActivityLog={() => setActivityLogOpen(true)}
               />
             </div>
             <UtilityMenu
@@ -533,6 +566,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
               onReview={playing ? stopMeeting : playMeeting}
               onAudit={() => void openAudit()}
               onKeys={() => setKeysOpen(true)}
+              onActivityLog={() => setActivityLogOpen(true)}
             />
           </div>
           <FolderPickerFields
@@ -736,6 +770,12 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
         open={upgradeFeature !== null}
         feature={upgradeFeature}
         onClose={clearUpgrade}
+      />
+      <ActivityLogDialog
+        open={activityLogOpen}
+        onClose={() => setActivityLogOpen(false)}
+        spaceId={activeSpaceId ?? undefined}
+        onEntriesChange={handleActivityLogEntriesChange}
       />
     </div>
   );
@@ -1031,6 +1071,7 @@ function UtilityLinks({
   onOverlay,
   onReview,
   onKeys,
+  onActivityLog,
 }: {
   overlay: boolean;
   demo: boolean;
@@ -1038,6 +1079,7 @@ function UtilityLinks({
   onOverlay: () => void;
   onReview: () => void;
   onKeys: () => void;
+  onActivityLog: () => void;
 }) {
   return (
     <>
@@ -1050,6 +1092,16 @@ function UtilityLinks({
       >
         <Home className="size-4" />
       </Link>
+      <button
+        type="button"
+        className="cockpit-icon"
+        aria-label="Activity log"
+        title="Activity log"
+        data-testid="activity-log-open-desktop"
+        onClick={onActivityLog}
+      >
+        <Calendar className="size-4" />
+      </button>
       <button
         type="button"
         className="cockpit-icon"
@@ -1106,6 +1158,7 @@ function UtilityMenu({
   onReview,
   onAudit,
   onKeys,
+  onActivityLog,
 }: {
   className?: string;
   overlay: boolean;
@@ -1115,6 +1168,7 @@ function UtilityMenu({
   onReview: () => void;
   onAudit: () => void;
   onKeys: () => void;
+  onActivityLog: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1209,6 +1263,19 @@ function UtilityMenu({
           >
             <ClipboardList className="size-3.5 shrink-0" />
             Audit this meeting
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="context-option"
+            data-testid="activity-log-open"
+            onClick={() => {
+              setOpen(false);
+              onActivityLog();
+            }}
+          >
+            <Calendar className="size-3.5 shrink-0" />
+            Activity log
           </button>
           <button
             type="button"
@@ -2045,6 +2112,11 @@ function CardPane({
                     {isExplainedAnswer(card?.answerMode) ? (
                       <p className="generated-note" data-testid="explained-note">
                         {EXPLAINED_NOTE}
+                      </p>
+                    ) : null}
+                    {isReasonedAnswer(card?.answerMode) ? (
+                      <p className="generated-note" data-testid="reasoned-note">
+                        {REASONED_NOTE}
                       </p>
                     ) : null}
                     {card?.modelFallback ? (

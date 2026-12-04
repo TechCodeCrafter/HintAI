@@ -5,6 +5,7 @@ import { citationChipText } from "./cite.ts";
 /** One question, and how it ended: `outcome` is what the receipt says about it. */
 export type SessionReceiptEntry =
   | { kind: "answered"; outcome: "cited" | "explained"; item: AnswerHistoryItem }
+  | { kind: "reasoned"; outcome: "reasoned"; item: AnswerHistoryItem }
   | { kind: "unsupported"; outcome: "silent"; item: AnswerHistoryItem };
 
 export type SessionReceipt = {
@@ -31,9 +32,11 @@ export function buildSessionReceipt(
   const chronological = [...items].sort((a, b) => a.timestamp - b.timestamp);
   const entries: SessionReceiptEntry[] = chronological.map((item) => {
     const outcome = outcomeOfAnswer(item);
-    return outcome === "silent" ? { kind: "unsupported", outcome, item } : { kind: "answered", outcome, item };
+    if (outcome === "silent") return { kind: "unsupported", outcome, item };
+    if (outcome === "reasoned") return { kind: "reasoned", outcome, item };
+    return { kind: "answered", outcome, item };
   });
-  const outcomes: Record<AnswerOutcome, number> = { cited: 0, explained: 0, silent: 0 };
+  const outcomes: Record<AnswerOutcome, number> = { cited: 0, explained: 0, reasoned: 0, silent: 0 };
   for (const entry of entries) outcomes[entry.outcome] += 1;
   return {
     spaceName,
@@ -45,13 +48,14 @@ export function buildSessionReceipt(
   };
 }
 
-/** "2 answered from a cited statement · 1 silent", and how many were explained when any were. */
+/** "2 answered from a cited statement · 1 silent", and how many were explained/reasoned when any were. */
 export function receiptTally(receipt: SessionReceipt, separator = " · "): string {
-  const { cited, explained, silent } = receipt.outcomes;
+  const { cited, explained, reasoned, silent } = receipt.outcomes;
   return [
     `${cited} answered from a cited statement`,
     `${silent} silent`,
     ...(explained > 0 ? [`${explained} explained from cited code`] : []),
+    ...(reasoned > 0 ? [`${reasoned} general reasoning`] : []),
   ].join(separator);
 }
 
@@ -114,6 +118,11 @@ export function formatSessionReceiptText(receipt: SessionReceipt): string {
   if (receipt.outcomes.explained > 0) {
     lines.push(
       `${OUTCOME_LABEL.explained}: the wording is the model's and was not checked. It is not a cited statement.`,
+    );
+  }
+  if (receipt.outcomes.reasoned > 0) {
+    lines.push(
+      `${OUTCOME_LABEL.reasoned}: general reasoning without file evidence. Not from your files.`,
     );
   }
   return lines.join("\n");

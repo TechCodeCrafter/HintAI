@@ -16,7 +16,7 @@ import { stillLoaded } from "@/lib/search/considered";
 import { currentWorkspaceId, defaultWorkspaceId } from "@/lib/auth/workspace";
 import { useAccountVaultReady } from "@/lib/auth/account-session";
 import { productState, productStateForSilence } from "@/lib/product-states";
-import { EXPLAINED_NOTE, cardUsedEvidence, isExplainedAnswer } from "@/lib/search/answer-mode";
+import { EXPLAINED_NOTE, REASONED_NOTE, cardUsedEvidence, isExplainedAnswer, isReasonedAnswer } from "@/lib/search/answer-mode";
 import { telemetryFromCard } from "@/lib/search/answer-history";
 import { recordBetaEventOnce } from "@/lib/instrumentation/beta-telemetry";
 import { useMeetHint } from "@/lib/store";
@@ -171,6 +171,11 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
                 {isExplainedAnswer(card.answerMode) ? (
                   <p className="generated-note" data-testid="explained-note">
                     {EXPLAINED_NOTE}
+                  </p>
+                ) : null}
+                {isReasonedAnswer(card.answerMode) ? (
+                  <p className="generated-note" data-testid="reasoned-note">
+                    {REASONED_NOTE}
                   </p>
                 ) : null}
                 {card.modelFallback ? (

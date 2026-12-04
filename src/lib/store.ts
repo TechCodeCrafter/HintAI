@@ -1,11 +1,19 @@
 import { create } from "zustand";
 import "@/lib/e2e-hooks";
+import {
+  entriesToPackFiles,
+  mergeActivityLogIntoFiles,
+  filterOutActivityLogChunks,
+  isActivityLogPath,
+} from "@/lib/activity-log/index-bridge";
+import type { ActivityLogEntry } from "@/lib/activity-log/types";
 import { bindAccountId, LOCAL_DEV_ACCOUNT_ID } from "@/lib/auth/account-boundary";
 import { authEnabled } from "@/lib/auth/client";
 import type { ContextRecord, ContextRuntimeStatus, StoredSource } from "@/lib/context/types";
 import { isPdfSource } from "@/lib/context/types";
 import { indexSpace } from "@/lib/context/space-index";
 import type { SpaceRecord } from "@/lib/context/space-types.ts";
+import { getSpaceSettings } from "@/lib/context/space-types.ts";
 import {
   authorizedSourceIdsFrom,
   assertSpaceWorkspace,
@@ -287,6 +295,8 @@ type MeetHintState = {
   activeContextId: string | null;
   memberContextIds: string[];
   authorizedSourceIds: string[];
+  /** Include activity log notes in search retrieval. Default: true (ON). */
+  includeNotesInSearch: boolean;
   contextStatus: ContextRuntimeStatus;
   contextError: string | null;
   hydrationEpoch: number;
@@ -319,6 +329,19 @@ type MeetHintState = {
   /** What the last search indexed, ranked and answered with. Memory only. */
   searchDetails: SearchDetails | null;
   autoAnswer: boolean;
+  /**
+   * When true, Tier 2 general reasoning is allowed for typed questions outside
+   * live meetings. This is the user-visible setting "General reasoning for
+   * typed questions". Default ON since the owner asked for auto-select.
+   */
+  allowTypedReasoning: boolean;
+  /**
+   * When true, Tier 2 general reasoning is allowed even during live meetings.
+   * Off by default to preserve pure cite-or-silence in meetings. When on, the
+   * Card still carries the Reasoned badge to distinguish from cited answers.
+   * No UI to enable this yet - documented for future use.
+   */
+  allowLiveReasoning: boolean;
   subscription: SubscriptionTier;
   selectedModelId: string;
   extractRemaining: number;
@@ -377,6 +400,9 @@ type MeetHintState = {
   mirrorCard: (card: Card | null) => void;
   setSearchDetailsOn: (value: boolean) => void;
   setAutoAnswer: (value: boolean) => void;
+  setIncludeNotesInSearch: (value: boolean) => Promise<void>;
+  setAllowTypedReasoning: (value: boolean) => void;
+  setAllowLiveReasoning: (value: boolean) => void;
   setSubscription: (tier: SubscriptionTier) => void;
   setSelectedModelId: (id: string) => void;
   requestUpgrade: (feature: string) => void;
@@ -443,6 +469,12 @@ type MeetHintState = {
   togglePackExclusion: (path: string) => Promise<void>;
   resetPack: () => void;
   dismissPackNotice: () => void;
+  /**
+   * Merges activity log entries into the pack as markdown files under
+   * '__meethint_notes__/YYYY-MM-DD.md' paths. These are searchable and go through
+   * the same word-level verification as any other source.
+   */
+  updateActivityLogFiles: (entries: ActivityLogEntry[]) => void;
   currentMeeting: MeetingRecord | null;
   meetingHistory: MeetingRecord[];
   selectedClaimId: string | null;
@@ -732,6 +764,7 @@ function patchFromSpaceRuntime(
   | "vocab"
   | "openFile"
   | "indexActivity"
+  | "includeNotesInSearch"
 > &
   Partial<Pick<MeetHintState, "loadSkipped" | "recency">> {
   // Every index pass that reaches the screen goes through here, so this is
@@ -740,6 +773,7 @@ function patchFromSpaceRuntime(
   if (runtime.summary) reportIndexSummary(space.name, runtime.summary, notLoaded);
   // Putting new chunks in the store is what starts the warm-up for them (the
   // word index, the vectors, the embedding model): see `startSearchWarm`.
+  const settings = getSpaceSettings(space);
   return {
     indexActivity: null,
     activeSpaceId: space.id,
@@ -751,6 +785,7 @@ function patchFromSpaceRuntime(
     chunks: runtime.chunks,
     vocab: runtime.vocab,
     openFile: runtime.openFile,
+    includeNotesInSearch: settings.includeNotesInSearch,
     ...(runtime.notLoaded ? { loadSkipped: { spaceId: space.id, files: runtime.notLoaded } } : {}),
     ...(runtime.recentChanges
       ? { recency: { spaceId: space.id, byPath: recencyByPath(runtime.recentChanges) } }
@@ -767,6 +802,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   activeContextId: null,
   memberContextIds: [],
   authorizedSourceIds: [],
+  includeNotesInSearch: true,
   contextStatus: "booting",
   contextError: null,
   hydrationEpoch: 0,
@@ -783,6 +819,8 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   searchDetailsOn: false,
   searchDetails: null,
   autoAnswer: true,
+  allowTypedReasoning: true,
+  allowLiveReasoning: false,
   subscription: "free",
   selectedModelId: getDefaultModel().id,
   extractRemaining: EXTRACT_DAILY_LIMIT,
@@ -853,6 +891,26 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     set(value ? { searchDetailsOn: true } : { searchDetailsOn: false, searchDetails: null });
   },
   setAutoAnswer: (value) => set({ autoAnswer: value }),
+  setIncludeNotesInSearch: async (value) => {
+    set({ includeNotesInSearch: value });
+    const spaceId = get().activeSpaceId;
+    if (spaceId) {
+      try {
+        const repo = getContextRepository();
+        await repo.patchSpaceSettings(spaceId, { includeNotesInSearch: value });
+      } catch {
+        // Settings update failed; in-memory value still applied
+      }
+    }
+  },
+  setAllowTypedReasoning: (value) => {
+    writeAllowTypedReasoning(value);
+    set({ allowTypedReasoning: value });
+  },
+  setAllowLiveReasoning: (value) => {
+    writeAllowLiveReasoning(value);
+    set({ allowLiveReasoning: value });
+  },
   setSubscription: (tier) => {
     writeSubscription(tier);
     set({
@@ -1897,6 +1955,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       activeContextId: null,
       memberContextIds: [],
       authorizedSourceIds: [],
+      includeNotesInSearch: true,
       contextStatus: "ready",
       contextError: null,
       hydrationEpoch: epoch,
@@ -2015,6 +2074,36 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     });
   },
   dismissPackNotice: () => set({ packNotice: null }),
+  updateActivityLogFiles: (entries) => {
+    const state = get();
+    const activityFiles = entriesToPackFiles(entries);
+    // Always merge (even with empty activityFiles) to clear stale activity-log files
+    const mergedFiles = mergeActivityLogIntoFiles(state.pack.files, activityFiles);
+    // Skip update if file list AND content are unchanged (compare content, not just paths)
+    if (
+      mergedFiles.length === state.pack.files.length &&
+      mergedFiles.every((f, i) => {
+        const existing = state.pack.files[i];
+        return existing?.path === f.path && existing?.content === f.content;
+      })
+    ) {
+      return;
+    }
+    const updatedPack = { ...state.pack, files: mergedFiles };
+
+    // Incremental update: keep non-activity-log chunks, build only for activity-log files
+    const nonActivityChunks = state.chunks.filter((c) => !isActivityLogPath(c.path));
+    const activityLogPack = { ...updatedPack, files: activityFiles };
+    const activityLogChunks = buildChunks(activityLogPack);
+    const mergedChunks = [...nonActivityChunks, ...activityLogChunks];
+    const vocab = packVocabulary(mergedChunks);
+
+    set({
+      pack: updatedPack,
+      chunks: mergedChunks,
+      vocab,
+    });
+  },
   openAudit: async () => {
     if (get().subscription === "free") {
       set({ upgradeFeature: "audit" });
@@ -2336,6 +2425,11 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     // asks what a piece of code does is answered by a model explaining the
     // whole function, read from the file, on a Card badged as an explanation.
     const intent = live ? undefined : explainIntentOf(query, state.chunks, state.pack.excludePatterns);
+    // Tier 2 general reasoning: controlled by user settings.
+    // - For typed questions (not live): uses allowTypedReasoning (default ON)
+    // - For live meetings: uses allowLiveReasoning (default OFF, no UI yet)
+    // The card carries the Reasoned badge either way.
+    const allowReasoning = live ? state.allowLiveReasoning : state.allowTypedReasoning;
     // Such a question names its code, so the function is found by name in the
     // whole space. It is not first looked up in the files the thread cited,
     // where the composer would answer it with a line from nearby. With no
@@ -2353,6 +2447,10 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     const mode = searchModeFor(warmedChunks === state.chunks ? state.warm : null);
     // Recent-commit recency for this space's files, when its folders had history.
     const recency = state.recency && state.recency.spaceId === state.activeSpaceId ? state.recency.byPath : undefined;
+    // Filter out activity log chunks when "Use my notes in search" is OFF
+    const searchChunks = state.includeNotesInSearch
+      ? state.chunks
+      : filterOutActivityLogChunks(state.chunks);
     const retrieveT0 = performance.now();
     let hits: Awaited<ReturnType<typeof runSpaceScopedRetrieval>> = [];
     let hydrated: Awaited<ReturnType<typeof hydratePdfDocumentsForHits>> | null = null;
@@ -2363,7 +2461,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       const expanded = explains ? null : await expandThread({
         canonical,
         turns: state.memory,
-        chunks: state.chunks,
+        chunks: searchChunks,
         resolved,
         retrieve: (threadQuery, scoped) =>
           runSpaceScopedRetrieval({
@@ -2392,6 +2490,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
             retrieveMs: threadMs,
             indexedChunks: state.chunks.length,
             localOnly: "thread",
+            vocab: state.vocab,
           });
           return { ...answered, hydrated: context, threadMs };
         },
@@ -2415,7 +2514,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         hits = await runSpaceScopedRetrieval({
           query: canonical,
           previousQuestion,
-          chunks: state.chunks,
+          chunks: searchChunks,
           pack: state.pack,
           spaceState: state,
           workspaceId,
@@ -2496,6 +2595,8 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
           measureProgressive: isFlightRecorder(),
           localOnly: modelQuotaSpent ? "quota" : undefined,
           intent,
+          allowReasoning,
+          vocab: state.vocab,
         });
       } catch (error) {
         searchFailed(error);
@@ -2626,7 +2727,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       void runSpaceScopedRetrieval({
         query: canonical,
         previousQuestion,
-        chunks: state.chunks,
+        chunks: searchChunks,
         pack: state.pack,
         spaceState: state,
         workspaceId,
@@ -2667,10 +2768,14 @@ export function hydrateClientPrefs() {
     selectedModelId: readSelectedModelId(),
     extractRemaining: extractRemaining(),
     searchDetailsOn: readSearchDetailsOn(),
+    allowTypedReasoning: readAllowTypedReasoning(),
+    allowLiveReasoning: readAllowLiveReasoning(),
   });
 }
 
 const SEARCH_DETAILS_KEY = "meethint.searchDetails";
+const TYPED_REASONING_KEY = "meethint.allowTypedReasoning";
+const LIVE_REASONING_KEY = "meethint.allowLiveReasoning";
 
 /** The panel stays as it was left, so a reload mid-meeting does not close it. */
 function readSearchDetailsOn(): boolean {
@@ -2686,6 +2791,45 @@ function writeSearchDetailsOn(value: boolean): void {
     if (typeof localStorage === "undefined") return;
     if (value) localStorage.setItem(SEARCH_DETAILS_KEY, "on");
     else localStorage.removeItem(SEARCH_DETAILS_KEY);
+  } catch {
+    /* private mode or storage disabled: the toggle still works for this tab */
+  }
+}
+
+/** Reasoning toggles persist so the user's preference survives reload. */
+function readAllowTypedReasoning(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return true; // default ON
+    const stored = localStorage.getItem(TYPED_REASONING_KEY);
+    return stored === null ? true : stored === "on"; // default ON if not set
+  } catch {
+    return true;
+  }
+}
+
+function writeAllowTypedReasoning(value: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(TYPED_REASONING_KEY, value ? "on" : "off");
+  } catch {
+    /* private mode or storage disabled: the toggle still works for this tab */
+  }
+}
+
+function readAllowLiveReasoning(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false; // default OFF
+    return localStorage.getItem(LIVE_REASONING_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function writeAllowLiveReasoning(value: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (value) localStorage.setItem(LIVE_REASONING_KEY, "on");
+    else localStorage.removeItem(LIVE_REASONING_KEY);
   } catch {
     /* private mode or storage disabled: the toggle still works for this tab */
   }
