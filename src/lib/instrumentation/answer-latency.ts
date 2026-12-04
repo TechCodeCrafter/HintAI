@@ -39,6 +39,8 @@ export type AnswerStageTimings = {
   groundedMs?: number;
   synthesisMs?: number;
   localCardMs?: number;
+  /** Tier 2 general reasoning stage, when it ran. */
+  tier2Ms?: number;
   llmMs: number;
   verifyMs: number;
   /** search() entry → routed card ready. */

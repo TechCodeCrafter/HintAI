@@ -12,7 +12,7 @@ import { commitEvidence, textEvidence, verifyClaim, type Evidence, type TextEvid
  * line stages, whose output is checked word by word. `explain` is the code
  * explanation stage in `explain-code.ts`, whose output is not.
  */
-export type AnswerPolicy = "extract" | "synthesize" | "explain";
+export type AnswerPolicy = "extract" | "synthesize" | "explain" | "reasoning";
 
 export type GeneratedAnswer = {
   say: string;

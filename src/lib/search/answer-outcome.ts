@@ -16,27 +16,34 @@ import type { AnswerHistoryItem } from "./answer-history.ts";
  * meeting that asks what a named piece of code does can get a model's
  * explanation of that code. It is cited to the code and its wording is not
  * checked, so it is never counted as a cited statement.
+ *
+ * `reasoned` is Tier 2 general reasoning, which has no citations at all and
+ * is never counted as a cited answer. It never feeds Claim Audit.
  */
-export type AnswerOutcome = "cited" | "explained" | "silent";
+export type AnswerOutcome = "cited" | "explained" | "reasoned" | "silent";
 
 export const OUTCOME_LABEL: Record<AnswerOutcome, string> = {
   cited: "Answered from cited statement",
   silent: "Silent — no citable statement",
   explained: "Explained by the model from cited code",
+  reasoned: "General reasoning (not from your files)",
 };
 
 /**
  * True when something was said and a citation backs it. An old answer from
- * before cite-or-silence, said with nothing cited, is not one.
+ * before cite-or-silence, said with nothing cited, is not one. Reasoned
+ * (Tier 2) answers are never cited, so they always return false here.
  */
 export function saidWithCitation(item: Pick<AnswerHistoryItem, "say" | "badge" | "citations">): boolean {
   if (!item.say?.trim()) return false;
   if (item.badge === "generated") return false;
+  if (item.badge === "reasoned") return false;
   return item.citations.length > 0;
 }
 
 /** The outcome of a question kept in the answer history. */
 export function outcomeOfAnswer(item: Pick<AnswerHistoryItem, "say" | "badge" | "citations">): AnswerOutcome {
+  if (item.badge === "reasoned") return "reasoned";
   if (!saidWithCitation(item)) return "silent";
   return item.badge === "explained" ? "explained" : "cited";
 }
@@ -44,5 +51,6 @@ export function outcomeOfAnswer(item: Pick<AnswerHistoryItem, "say" | "badge" | 
 /** The outcome for the stage that decided a Card, as the search details name stages. */
 export function outcomeOfStage(stage: string): AnswerOutcome {
   if (stage === "silence") return "silent";
+  if (stage === "reasoned" || stage === "tier2") return "reasoned";
   return stage === "explain" || stage === "explainCode" ? "explained" : "cited";
 }
