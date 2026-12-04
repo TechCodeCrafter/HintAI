@@ -629,3 +629,61 @@ test("vocab guard allows Tier 2 for general questions without pack entities", as
   assert.equal(routed.tier, "reasoned", "should be a reasoned answer");
   assert.ok(routed.card.say, "should speak");
 });
+
+test("reasoned answers never count as cited in Claim Audit scoring", async () => {
+  // Import the functions used for Claim Audit scoring
+  const { saidWithCitation, outcomeOfAnswer } = await import("../answer-outcome.ts");
+  const { isReceiptAnswer, buildSessionReceipt } = await import("../session-receipt.ts");
+  const { historyItemFromCard } = await import("../answer-history.ts");
+  
+  // Get a reasoned answer
+  const routed = await routeSearchAnswer("What's the best way to handle errors?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        return { text: "Fail fast at boundaries, use typed errors internally, log context for debugging." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  
+  assert.equal(routed.tier, "reasoned", "should be a reasoned answer");
+  assert.ok(routed.card.say, "should have something to say");
+  assert.deepEqual(routed.card.citations, [], "reasoned answers have no citations");
+  
+  // Convert to history item (what gets stored and scored)
+  const historyItem = historyItemFromCard(routed.card);
+  
+  // Core Claim Audit checks:
+  // 1. saidWithCitation must be false (not counted as a cited answer)
+  assert.equal(
+    saidWithCitation(historyItem),
+    false,
+    "CRITICAL: saidWithCitation must be false for reasoned answers",
+  );
+  
+  // 2. outcomeOfAnswer must be "reasoned" (not "cited")
+  assert.equal(
+    outcomeOfAnswer(historyItem),
+    "reasoned",
+    "CRITICAL: outcomeOfAnswer must be 'reasoned', not 'cited'",
+  );
+  
+  // 3. isReceiptAnswer must be false (not shown as answered in receipt)
+  assert.equal(
+    isReceiptAnswer(historyItem),
+    false,
+    "CRITICAL: isReceiptAnswer must be false for reasoned answers",
+  );
+  
+  // 4. buildSessionReceipt must count it as "reasoned", not "cited"
+  const receipt = buildSessionReceipt([historyItem], "test-space");
+  assert.equal(receipt.outcomes.reasoned, 1, "receipt should count 1 reasoned");
+  assert.equal(receipt.outcomes.cited, 0, "receipt should count 0 cited");
+  
+  // 5. The entry kind must be "reasoned", not "answered"
+  assert.equal(receipt.entries.length, 1);
+  assert.equal(receipt.entries[0].kind, "reasoned", "entry kind must be 'reasoned'");
+  assert.notEqual(receipt.entries[0].kind, "answered", "entry kind must NOT be 'answered'");
+});

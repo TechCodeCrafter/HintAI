@@ -508,3 +508,88 @@ test("vocab guard with real packVocabulary from NORTHSTAR pack", async () => {
     "question about 'Northstar' (project name in pack) should stay silent",
   );
 });
+
+test("output guard rejects responses with numbers", async () => {
+  const { isReasoningOutputSafe } = await import("../general-reasoning.ts");
+  
+  // Safe outputs (no specific numbers/facts)
+  assert.ok(isReasoningOutputSafe("Consider caching at the edge and invalidating on write."));
+  assert.ok(isReasoningOutputSafe("You could use a monolith first and split later."));
+  assert.ok(isReasoningOutputSafe("That depends on your team size and deployment complexity."));
+  
+  // Unsafe: specific numbers
+  assert.equal(isReasoningOutputSafe("Your API should return in under 200ms."), false, "200ms should be blocked");
+  assert.equal(isReasoningOutputSafe("Typically you want 99.9% uptime."), false, "99.9% should be blocked");
+  assert.equal(isReasoningOutputSafe("The cache TTL should be 3600 seconds."), false, "3600 should be blocked");
+  assert.equal(isReasoningOutputSafe("That will cost around $500 per month."), false, "$500 should be blocked");
+  
+  // Unsafe: dates
+  assert.equal(isReasoningOutputSafe("This was introduced in January 2024."), false, "date should be blocked");
+  assert.equal(isReasoningOutputSafe("The deadline is 12/31/2025."), false, "date format should be blocked");
+  
+  // Unsafe: quarters
+  assert.equal(isReasoningOutputSafe("Plan for Q2 delivery."), false, "quarter should be blocked");
+  
+  // Unsafe: specific counts
+  assert.equal(isReasoningOutputSafe("You'll need about 50 servers."), false, "server count should be blocked");
+  assert.equal(isReasoningOutputSafe("Expect 10000 users initially."), false, "user count should be blocked");
+});
+
+test("output guard rejects responses with distinctive pack terms", async () => {
+  const { isReasoningOutputSafe } = await import("../general-reasoning.ts");
+  
+  const vocab = new Set(["acme", "retry_cap", "buildmerchantexport", "northstar"]);
+  
+  // Safe without vocab
+  assert.ok(isReasoningOutputSafe("Consider using a retry mechanism with exponential backoff."));
+  
+  // Unsafe: distinctive pack terms in output
+  assert.equal(
+    isReasoningOutputSafe("The acme service handles this automatically.", vocab),
+    false,
+    "distinctive term 'acme' should be blocked",
+  );
+  assert.equal(
+    isReasoningOutputSafe("Check the retry_cap configuration.", vocab),
+    false,
+    "snake_case identifier should be blocked",
+  );
+  
+  // Safe: common words even if in vocab
+  const vocabWithCommon = new Set(["acme", "use", "handle", "data"]);
+  assert.ok(
+    isReasoningOutputSafe("Consider how you handle data flow.", vocabWithCommon),
+    "common words should not be blocked even if in vocab",
+  );
+});
+
+test("generateReasonedAnswer silences output with fact content", async () => {
+  const { generateReasonedAnswer } = await import("../general-reasoning.ts");
+  
+  // Response with numbers should be silenced
+  const withNumbers = await generateReasonedAnswer("Should we use caching?", 0, {
+    ask: async () => ({ text: "Yes, with a 3600 second TTL and 99.9% hit rate target." }),
+  });
+  assert.equal(withNumbers.ok, false, "response with specific numbers should be silenced");
+  
+  // Response with dates should be silenced
+  const withDates = await generateReasonedAnswer("Should we migrate?", 0, {
+    ask: async () => ({ text: "Plan the migration for Q2 2025 with a January kickoff." }),
+  });
+  assert.equal(withDates.ok, false, "response with dates should be silenced");
+  
+  // Response with distinctive pack terms should be silenced
+  const vocab = new Set(["acme", "retry_cap"]);
+  const withPackTerms = await generateReasonedAnswer("Should we retry?", 0, {
+    vocab,
+    ask: async () => ({ text: "The acme service already handles retries via retry_cap." }),
+  });
+  assert.equal(withPackTerms.ok, false, "response mentioning distinctive pack terms should be silenced");
+  
+  // Clean response should pass
+  const clean = await generateReasonedAnswer("Should we use microservices?", 0, {
+    ask: async () => ({ text: "Consider starting with a monolith and extracting services as boundaries become clear. This reduces initial complexity while keeping options open." }),
+  });
+  assert.equal(clean.ok, true, "clean response without facts should pass");
+  assert.ok(clean.ok && clean.answer.say.includes("monolith"), "clean response should contain the advice");
+});

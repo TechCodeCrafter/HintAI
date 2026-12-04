@@ -48,7 +48,10 @@ export type ReasoningResult =
   | { ok: true; answer: { say: string; answerMode: AnswerMode; latencyMs: number; modelName?: string }; timing: AnswerTiming }
   | { ok: false; reason: "insufficient" | "error"; message?: string };
 
-export type ReasoningOpts = Pick<GenerateOpts, "modelId" | "maxTokens" | "ask">;
+export type ReasoningOpts = Pick<GenerateOpts, "modelId" | "maxTokens" | "ask"> & {
+  /** Pack vocabulary for output guard - filters out responses with distinctive pack terms */
+  vocab?: Set<string>;
+};
 
 /** Any hit above this score suggests the files might be relevant; stay silent. */
 export const TIER2_RETRIEVAL_FLOOR = 1.5;
@@ -388,6 +391,57 @@ export function shouldTryTier2(query: string, hits: Hit[], vocab?: Set<string>):
   return true;
 }
 
+/**
+ * Output guard: checks if the model's response contains fact-like content
+ * that should not be in a Tier 2 reasoning answer.
+ * 
+ * This is a trust boundary - even if the system prompt asks the model not to
+ * state specific facts, we verify the output doesn't contain them anyway.
+ * 
+ * Returns true if the output is safe (no fact content), false if it should be silenced.
+ */
+export function isReasoningOutputSafe(text: string, vocab?: Set<string>): boolean {
+  // Patterns for fact-like content that should not appear in reasoning output
+  const factOutputPatterns = [
+    // Any numbers (except single digits in common phrases like "2-3 options")
+    /\b\d{2,}\b/,                    // Two or more digit numbers
+    /\b\d+\.\d+\b/,                  // Decimal numbers
+    // Percentages
+    /\d+(\.\d+)?%/,
+    // Currency
+    /\$\d+|\d+\s*(dollars?|usd|eur|gbp|cents?)/i,
+    // Date patterns
+    /\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+\d/i,
+    /\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/,
+    /\b(20\d{2}|19\d{2})\b/,         // Years
+    // Quarters - standalone Q1-Q4 or "first quarter" etc.
+    /\bq[1-4]\b/i,
+    /\b(first|second|third|fourth)\s*quarter\b/i,
+    // Specific time durations that suggest made-up metrics
+    /\b\d+\s*(ms|milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?)\b/i,
+    // Specific counts
+    /\b\d+\s*(users?|customers?|requests?|calls?|transactions?|instances?|servers?|nodes?)\b/i,
+  ];
+  
+  if (factOutputPatterns.some((pattern) => pattern.test(text))) {
+    return false;
+  }
+  
+  // Check for distinctive pack terms in the output
+  if (vocab) {
+    const words = text.split(/\s+/);
+    for (const word of words) {
+      const clean = word.replace(/[?.!,;:'"()]+/g, "").toLowerCase();
+      if (clean.length < 2) continue;
+      if (vocab.has(clean) && isDistinctivePackTerm(word)) {
+        return false;
+      }
+    }
+  }
+  
+  return true;
+}
+
 async function defaultAsk(
   prompt: string,
   modelId: string,
@@ -434,6 +488,12 @@ export async function generateReasonedAnswer(
       .trim();
 
     if (cleanedText.length < 20) {
+      return { ok: false, reason: "insufficient" };
+    }
+
+    // Output guard: silence if the model's response contains fact-like content
+    // This is a trust boundary - we don't just rely on the system prompt
+    if (!isReasoningOutputSafe(cleanedText, opts?.vocab)) {
       return { ok: false, reason: "insufficient" };
     }
 

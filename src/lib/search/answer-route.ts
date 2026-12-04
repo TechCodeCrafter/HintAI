@@ -310,6 +310,7 @@ async function tryTier2Answer(
     modelId: opts?.modelId,
     maxTokens: opts?.maxTokens ?? 300,
     ask: opts?.ask,
+    vocab: opts?.vocab,
   });
 
   if (!reasoned.ok) return null;
