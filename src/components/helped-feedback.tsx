@@ -4,14 +4,27 @@ import { useState } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { recordBetaFeedback } from "@/lib/instrumentation/beta-telemetry";
+import { recordBetaFeedback, type NegativeFeedbackCategory } from "@/lib/instrumentation/beta-telemetry";
 import { isFlightRecorder } from "@/lib/debug";
 import { recordAnswerFeedback } from "@/lib/instrumentation/flight-recorder";
 import type { AnswerTier } from "@/lib/search/answer-route";
+import { getFeedbackRepository } from "@/lib/feedback/repository";
+import { newFeedbackRecord, type AnswerKind } from "@/lib/feedback/types";
+
+const NEGATIVE_REASONS: { id: NegativeFeedbackCategory; label: string }[] = [
+  { id: "should-have-stayed-silent", label: "Should have stayed silent" },
+  { id: "citation-incorrect", label: "Citation incorrect" },
+  { id: "wrong-source", label: "Wrong source" },
+  { id: "wrong-answer", label: "Wrong answer" },
+  { id: "missing-context", label: "Missing context" },
+  { id: "too-vague", label: "Too vague" },
+  { id: "other", label: "Other" },
+];
 
 type HelpedFeedbackProps = {
   traceId: string;
-  answerId?: string;
+  answerId: string;
+  answerKind: AnswerKind;
   tier: AnswerTier;
   latencyMs: number;
   workspaceId?: string;
@@ -19,22 +32,31 @@ type HelpedFeedbackProps = {
   sourceIds?: string[];
 };
 
+function legacyReason(category: NegativeFeedbackCategory): "wrong-answer" | "too-slow" | "wrong-source" | "missed-context" | "other" {
+  if (category === "missing-context") return "missed-context";
+  if (category === "wrong-answer" || category === "too-slow" || category === "wrong-source") return category;
+  return "other";
+}
+
 /**
- * Simple "Helped / Didn't help" feedback buttons.
- * Records positive or negative feedback without requiring detailed categorization.
+ * "Helped / Didn't help" feedback buttons.
+ * Shows on every answer card. Clicking "Didn't help" opens a reason picker.
+ * Records feedback locally per space and to telemetry.
  */
 export function HelpedFeedback({
   traceId,
   answerId,
+  answerKind,
   tier,
   latencyMs,
   workspaceId,
   spaceId,
   sourceIds,
 }: HelpedFeedbackProps) {
+  const [showReasons, setShowReasons] = useState(false);
   const [sent, setSent] = useState<"helped" | "didnt-help" | null>(null);
 
-  function submitHelped() {
+  async function submitHelped() {
     recordBetaFeedback({
       traceId,
       answerId,
@@ -54,10 +76,20 @@ export function HelpedFeedback({
         result: "useful",
       });
     }
+    if (spaceId) {
+      const repo = getFeedbackRepository();
+      await repo.put(newFeedbackRecord({
+        spaceId,
+        answerId,
+        answerKind,
+        result: "helped",
+      }));
+    }
     setSent("helped");
+    setShowReasons(false);
   }
 
-  function submitDidntHelp() {
+  async function submitDidntHelp(category: NegativeFeedbackCategory) {
     recordBetaFeedback({
       traceId,
       answerId,
@@ -67,19 +99,30 @@ export function HelpedFeedback({
       tier,
       latencyMs,
       result: "not-useful",
-      failureCategory: "other",
+      failureCategory: category,
     });
     if (isFlightRecorder()) {
       recordAnswerFeedback({
         answerId: answerId ?? traceId,
-        reason: "other",
+        reason: legacyReason(category),
         tier,
         latencyMs,
         result: "not-useful",
-        failureCategory: "other",
+        failureCategory: category,
       });
     }
+    if (spaceId) {
+      const repo = getFeedbackRepository();
+      await repo.put(newFeedbackRecord({
+        spaceId,
+        answerId,
+        answerKind,
+        result: "didnt-help",
+        reason: category,
+      }));
+    }
     setSent("didnt-help");
+    setShowReasons(false);
   }
 
   if (sent) {
@@ -92,7 +135,7 @@ export function HelpedFeedback({
   }
 
   return (
-    <div className="inline-flex items-center gap-2" data-testid="helped-feedback">
+    <div className="relative inline-flex items-center gap-2" data-testid="helped-feedback">
       <span className="text-xs text-muted">Did this help?</span>
       <div className="inline-flex items-center gap-1">
         <Button
@@ -100,8 +143,8 @@ export function HelpedFeedback({
           variant="quiet"
           size="sm"
           data-testid="helped-feedback-yes"
-          onClick={submitHelped}
-          className={cn("text-xs", sent === "helped" && "text-ok")}
+          onClick={() => void submitHelped()}
+          className="text-xs"
         >
           Helped
         </Button>
@@ -111,12 +154,33 @@ export function HelpedFeedback({
           variant="quiet"
           size="sm"
           data-testid="helped-feedback-no"
-          onClick={submitDidntHelp}
+          aria-expanded={showReasons}
+          onClick={() => setShowReasons((v) => !v)}
           className="text-xs"
         >
-          Didn't help
+          {"Didn't help"}
         </Button>
       </div>
+      {showReasons && (
+        <div
+          className="absolute right-0 top-full z-20 mt-1 min-w-[12rem] rounded-md border border-border bg-surface p-1 shadow-md"
+          data-testid="helped-feedback-picker"
+          role="menu"
+        >
+          {NEGATIVE_REASONS.map((reason) => (
+            <button
+              key={reason.id}
+              type="button"
+              role="menuitem"
+              data-testid={`helped-feedback-reason-${reason.id}`}
+              className="block w-full rounded px-2 py-1.5 text-left text-xs text-fg hover:bg-muted/40"
+              onClick={() => void submitDidntHelp(reason.id)}
+            >
+              {reason.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createMemoryFeedbackRepository } from "../repository.ts";
+import { newFeedbackRecord } from "../types.ts";
+
+test("FeedbackRepository stores and retrieves feedback by id", async () => {
+  const repo = createMemoryFeedbackRepository();
+  const record = newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "answer-1",
+    answerKind: "cited",
+    result: "helped",
+  });
+
+  await repo.put(record);
+  const retrieved = await repo.get(record.id);
+
+  assert.ok(retrieved);
+  assert.equal(retrieved.id, record.id);
+  assert.equal(retrieved.spaceId, "space-1");
+  assert.equal(retrieved.answerId, "answer-1");
+  assert.equal(retrieved.answerKind, "cited");
+  assert.equal(retrieved.result, "helped");
+});
+
+test("FeedbackRepository retrieves feedback by answerId", async () => {
+  const repo = createMemoryFeedbackRepository();
+  const record = newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "answer-123",
+    answerKind: "reasoned",
+    result: "didnt-help",
+    reason: "wrong-answer",
+  });
+
+  await repo.put(record);
+  const retrieved = await repo.getByAnswerId("answer-123");
+
+  assert.ok(retrieved);
+  assert.equal(retrieved.answerId, "answer-123");
+  assert.equal(retrieved.answerKind, "reasoned");
+  assert.equal(retrieved.result, "didnt-help");
+  assert.equal(retrieved.reason, "wrong-answer");
+});
+
+test("FeedbackRepository lists feedback for space", async () => {
+  const repo = createMemoryFeedbackRepository();
+  
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "answer-1",
+    answerKind: "cited",
+    result: "helped",
+  }));
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "answer-2",
+    answerKind: "silent",
+    result: "didnt-help",
+    reason: "should-have-stayed-silent",
+  }));
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-2",
+    answerId: "answer-3",
+    answerKind: "cited",
+    result: "helped",
+  }));
+
+  const space1 = await repo.listForSpace("space-1");
+  const space2 = await repo.listForSpace("space-2");
+
+  assert.equal(space1.length, 2);
+  assert.equal(space2.length, 1);
+});
+
+test("FeedbackRepository deletes feedback", async () => {
+  const repo = createMemoryFeedbackRepository();
+  const record = newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "answer-1",
+    answerKind: "cited",
+    result: "helped",
+  });
+
+  await repo.put(record);
+  assert.ok(await repo.get(record.id));
+
+  await repo.delete(record.id);
+  assert.equal(await repo.get(record.id), null);
+});
+
+test("FeedbackRecord includes answerKind for cited/reasoned/silent", async () => {
+  const repo = createMemoryFeedbackRepository();
+
+  const cited = newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "a1",
+    answerKind: "cited",
+    result: "helped",
+  });
+  const reasoned = newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "a2",
+    answerKind: "reasoned",
+    result: "helped",
+  });
+  const silent = newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "a3",
+    answerKind: "silent",
+    result: "didnt-help",
+    reason: "wrong-answer",
+  });
+
+  await repo.put(cited);
+  await repo.put(reasoned);
+  await repo.put(silent);
+
+  const list = await repo.listForSpace("space-1");
+  const kinds = list.map((r) => r.answerKind).sort();
+  
+  assert.deepEqual(kinds, ["cited", "reasoned", "silent"]);
+});
+
+test("FeedbackRecord stores reason when didnt-help", async () => {
+  const repo = createMemoryFeedbackRepository();
+  
+  const withReason = newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "a1",
+    answerKind: "cited",
+    result: "didnt-help",
+    reason: "citation-incorrect",
+  });
+  const withoutReason = newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "a2",
+    answerKind: "cited",
+    result: "helped",
+  });
+
+  await repo.put(withReason);
+  await repo.put(withoutReason);
+
+  const r1 = await repo.getByAnswerId("a1");
+  const r2 = await repo.getByAnswerId("a2");
+
+  assert.equal(r1?.reason, "citation-incorrect");
+  assert.equal(r2?.reason, undefined);
+});
