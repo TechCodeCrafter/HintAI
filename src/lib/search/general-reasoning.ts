@@ -138,21 +138,38 @@ const NOT_NAMED_ENTITIES = new Set([
 
 /**
  * Detects named entities (company/product names) in the query.
- * Returns true if there's a capitalized word that looks like a proper noun.
+ * Returns true if there's a capitalized word that looks like a proper noun,
+ * OR if a word (case-insensitive) appears in the pack vocabulary.
+ *
+ * @param query The question text
+ * @param vocab Optional pack vocabulary (lowercase words). If a word from the
+ *              query exists in vocab, it's likely a project-specific term that
+ *              must not be made up.
  */
-function containsNamedEntity(query: string): boolean {
-  // Split into words and skip the first word (sentence start is always capitalized)
+function containsNamedEntity(query: string, vocab?: Set<string>): boolean {
   const words = query.split(/\s+/);
-  for (let i = 1; i < words.length; i++) {
+  for (let i = 0; i < words.length; i++) {
     const word = words[i].replace(/[?.!,;:'"()]+/g, "");
-    // Skip if too short or doesn't start with capital
-    if (word.length < 2 || !/^[A-Z]/.test(word)) continue;
-    // Skip if it's a known non-entity
-    if (NOT_NAMED_ENTITIES.has(word.toLowerCase())) continue;
-    // Skip common programming terms that might be capitalized
-    if (/^(I|A|An|The|It|Is|Are|Was|Were|Do|Does|Did|Can|Could|Would|Will|Has|Have|Had)$/.test(word)) continue;
-    // This looks like a named entity (company name, product name, etc.)
-    return true;
+    if (word.length < 2) continue;
+    
+    // If vocab is provided, check case-insensitive match
+    // This catches "acme" even when not capitalized
+    if (vocab && vocab.has(word.toLowerCase())) {
+      // But skip very common programming terms that are likely in any codebase
+      if (!NOT_NAMED_ENTITIES.has(word.toLowerCase())) {
+        return true;
+      }
+    }
+    
+    // For capitalized words (not at sentence start), check if it's a named entity
+    if (i > 0 && /^[A-Z]/.test(word)) {
+      // Skip if it's a known non-entity
+      if (NOT_NAMED_ENTITIES.has(word.toLowerCase())) continue;
+      // Skip common pronouns and articles
+      if (/^(I|A|An|The|It|Is|Are|Was|Were|Do|Does|Did|Can|Could|Would|Will|Has|Have|Had)$/.test(word)) continue;
+      // This looks like a named entity (company name, product name, etc.)
+      return true;
+    }
   }
   return false;
 }
@@ -161,8 +178,11 @@ function containsNamedEntity(query: string): boolean {
  * Detects fact-laden content that must block Tier 2 even inside general patterns.
  * Example: "Should we tell Acme our uptime was 99.9%?" has a general pattern
  * ("should we") but contains facts (company name, percentage) that must not be made up.
+ *
+ * @param query The question text
+ * @param vocab Optional pack vocabulary for case-insensitive entity detection
  */
-function containsFactContent(query: string): boolean {
+function containsFactContent(query: string, vocab?: Set<string>): boolean {
   const factContentPatterns = [
     // Percentages anywhere in the question
     /\d+(\.\d+)?%/,
@@ -173,9 +193,14 @@ function containsFactContent(query: string): boolean {
     // Quarters and fiscal periods
     /\b(q[1-4]|first|second|third|fourth)\s*(quarter|q)\b/i,
     /\b(last|this|next)\s*(quarter|month|year|week)\b/i,
-    // Possessive + business noun patterns (more specific than isFactSeeking)
-    /\b(our|my|your|their|the)\s+(uptime|downtime|revenue|churn|retention|conversion|growth|metrics?|numbers?|stats?|figures?|data)\b/i,
-    /\b(our|we|us|my team)\b.*\b(was|were|is|are|had|have)\s+\d/i,
+    // Possessive + noun patterns - "our X" implies facts about the organization's specific X
+    // This catches "our uptime", "our API", "our deployment", "our team", etc.
+    // But we need to be careful not to over-match in general questions
+    /\b(our|my|your|their)\s+(uptime|downtime|revenue|churn|retention|conversion|growth|metrics?|numbers?|stats?|figures?|data|api|deployment|codebase|infrastructure|service|system|team|product|pricing|rates|fees|limits|quota|sla|terms|policy|contract|customers?|users?)\b/i,
+    // "we" + past tense/possession verbs with an object imply facts
+    /\b(we|us|my team)\b.*\b(was|were|is|are|had|have)\s+\d/i,
+    // "we have built/deployed/etc." - past actions imply facts
+    /\bwe\s+(have|had)\s+(built|created|deployed|implemented|configured|set up)\b/i,
     // Date patterns
     /\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+\d/i,
     /\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/,
@@ -186,7 +211,7 @@ function containsFactContent(query: string): boolean {
   if (factContentPatterns.some((pattern) => pattern.test(query))) return true;
   
   // Check for named entities separately (more complex logic)
-  if (containsNamedEntity(query)) return true;
+  if (containsNamedEntity(query, vocab)) return true;
   
   return false;
 }
@@ -199,8 +224,14 @@ function containsFactContent(query: string): boolean {
  * contains no fact-laden content.
  *
  * When in doubt, silence wins to preserve cite-or-silence.
+ *
+ * @param query The question text
+ * @param hits Retrieval results
+ * @param vocab Optional pack vocabulary (lowercase words). Used for case-insensitive
+ *              entity detection - if a word appears in the loaded files, it's likely
+ *              a project-specific term that must not be made up.
  */
-export function shouldTryTier2(query: string, hits: Hit[]): boolean {
+export function shouldTryTier2(query: string, hits: Hit[], vocab?: Set<string>): boolean {
   // Any related hit above a low floor suggests the files might have the answer
   const topScore = hits[0]?.score ?? 0;
   if (topScore >= TIER2_RETRIEVAL_FLOOR) return false;
@@ -213,7 +244,7 @@ export function shouldTryTier2(query: string, hits: Hit[]): boolean {
 
   // Even general questions with fact content must stay silent
   // e.g., "Should we tell Acme our uptime was 99.9%?" has facts embedded
-  if (containsFactContent(query)) return false;
+  if (containsFactContent(query, vocab)) return false;
 
   return true;
 }

@@ -547,3 +547,38 @@ test("Tier 2 is NOT attempted after grounded synthesis declines over real hits",
   // Should be silent or localCard, never reasoned
   assert.notEqual(routed.tier, "reasoned");
 });
+
+test("reasoned answers are excluded from saidWithCitation (Claim Audit input)", async () => {
+  // Import the saidWithCitation function
+  const { saidWithCitation } = await import("../answer-outcome.ts");
+  
+  // Get a reasoned answer
+  const routed = await routeSearchAnswer("What's the best approach to caching?", [], 0, {
+    pack: NORTHSTAR,
+    allowReasoning: true,
+    ask: async (payload) => {
+      if (payload.policy === "reasoning") {
+        return { text: "Cache close to the user, invalidate on write, and monitor hit rates." };
+      }
+      return { text: "INSUFFICIENT" };
+    },
+  });
+  
+  assert.equal(routed.tier, "reasoned", "should be a reasoned answer");
+  assert.ok(routed.card.say, "should have a say");
+  assert.deepEqual(routed.card.citations, [], "should have no citations");
+  
+  // Convert to history item format for saidWithCitation check
+  const historyItem = {
+    say: routed.card.say,
+    badge: routed.card.answerMode === "reasoned" ? "reasoned" as const : undefined,
+    citations: routed.card.citations,
+  };
+  
+  // Reasoned answers must NOT be counted as saidWithCitation
+  assert.equal(
+    saidWithCitation(historyItem),
+    false,
+    "reasoned answers must be excluded from saidWithCitation (Claim Audit never sees them as cited)",
+  );
+});

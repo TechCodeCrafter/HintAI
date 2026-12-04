@@ -286,3 +286,108 @@ test("pure general reasoning without fact content gets Tier 2", () => {
     "pure general question gets Tier 2",
   );
 });
+
+// Possessive + business-relevant noun tests
+test("our + business-relevant noun blocks Tier 2", () => {
+  const noHits: Hit[] = [];
+  // "our X" for business/technical nouns should block
+  assert.equal(
+    shouldTryTier2("Should we change our API?", noHits),
+    false,
+    "'our API' blocks Tier 2",
+  );
+  assert.equal(
+    shouldTryTier2("How would you improve our deployment?", noHits),
+    false,
+    "'our deployment' blocks Tier 2",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best way to refactor our codebase?", noHits),
+    false,
+    "'our codebase' blocks Tier 2",
+  );
+  assert.equal(
+    shouldTryTier2("Should we scale our infrastructure?", noHits),
+    false,
+    "'our infrastructure' blocks Tier 2",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best way to handle our users?", noHits),
+    false,
+    "'our users' blocks Tier 2",
+  );
+  assert.equal(
+    shouldTryTier2("How should we present our metrics?", noHits),
+    false,
+    "'our metrics' blocks Tier 2",
+  );
+});
+
+test("we have built/deployed patterns block Tier 2", () => {
+  const noHits: Hit[] = [];
+  assert.equal(
+    shouldTryTier2("Should we tell them what we have built?", noHits),
+    false,
+    "'we have built' implies facts",
+  );
+  assert.equal(
+    shouldTryTier2("What we have deployed is working well?", noHits),
+    false,
+    "'we have deployed' implies facts",
+  );
+});
+
+// Case-insensitive vocab matching tests
+test("vocab matching catches case-insensitive project terms", () => {
+  const noHits: Hit[] = [];
+  // Create a vocab that contains "acme" (lowercase)
+  const vocab = new Set(["acme", "widget", "foobar"]);
+  
+  // "acme" in lowercase should be caught when in vocab
+  assert.equal(
+    shouldTryTier2("Should we tell acme about the delay?", noHits, vocab),
+    false,
+    "lowercase vocab term 'acme' blocks Tier 2",
+  );
+  
+  // "Acme" capitalized should also be caught
+  assert.equal(
+    shouldTryTier2("Should we tell Acme about the delay?", noHits, vocab),
+    false,
+    "capitalized vocab term 'Acme' blocks Tier 2",
+  );
+  
+  // Without vocab, capitalized is caught as named entity
+  assert.equal(
+    shouldTryTier2("Should we tell Acme about the delay?", noHits),
+    false,
+    "capitalized 'Acme' (no vocab) is caught as named entity",
+  );
+});
+
+test("generic general reasoning questions pass", () => {
+  const noHits: Hit[] = [];
+  // Generic general reasoning without possessives or named entities
+  assert.equal(
+    shouldTryTier2("Should we use a monolith?", noHits),
+    true,
+    "generic approach question passes",
+  );
+  assert.equal(
+    shouldTryTier2("What's the best way to design an api?", noHits),
+    true,
+    "generic design question passes",
+  );
+});
+
+test("vocab matching still allows common programming terms", () => {
+  const noHits: Hit[] = [];
+  // Even if "api" is in vocab, it's a common term that shouldn't block
+  const vocab = new Set(["api", "database", "cache"]);
+  
+  assert.equal(
+    shouldTryTier2("What's the best way to design an api?", noHits, vocab),
+    true,
+    "common term 'api' doesn't block even when in vocab",
+  );
+});
