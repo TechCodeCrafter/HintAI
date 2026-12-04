@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
-import { test, mock, beforeEach } from "node:test";
-import { createMemoryFeedbackRepository, setFeedbackRepository } from "../../lib/feedback/repository.ts";
-import { newFeedbackRecord } from "../../lib/feedback/types.ts";
+import { test, beforeEach } from "node:test";
+
+// Import from the feedback types module (same exports used by HelpedFeedback component)
+import {
+  NEGATIVE_REASONS,
+  legacyReason,
+  answerKindFromCard,
+  newFeedbackRecord,
+} from "../../lib/feedback/types.ts";
+import { createMemoryFeedbackRepository, setFeedbackRepository, getFeedbackRepository } from "../../lib/feedback/repository.ts";
+import type { NegativeFeedbackCategory } from "../../lib/instrumentation/beta-telemetry.ts";
 
 // Set up memory repository for tests
 let repo = createMemoryFeedbackRepository();
 setFeedbackRepository(repo);
 
-// Track telemetry calls
+// Track telemetry calls to verify single-fire behavior
 let betaFeedbackCalls: unknown[] = [];
 let flightRecorderCalls: unknown[] = [];
 
@@ -19,8 +27,8 @@ beforeEach(() => {
   flightRecorderCalls = [];
 });
 
-// Simulate what HelpedFeedback.submitHelped does
-async function simulateHelpedClick(params: {
+// Simulate the same logic as HelpedFeedback.submitHelped
+async function clickHelped(params: {
   answerId: string;
   answerKind: "cited" | "reasoned" | "silent";
   spaceId: string;
@@ -32,7 +40,7 @@ async function simulateHelpedClick(params: {
 }) {
   const { answerId, answerKind, spaceId, tier, latencyMs, workspaceId, sourceIds, isFlightRecorder } = params;
   
-  // Record beta feedback (always fires)
+  // Same as recordBetaFeedback call in component
   betaFeedbackCalls.push({
     traceId: answerId,
     answerId,
@@ -44,7 +52,7 @@ async function simulateHelpedClick(params: {
     result: "useful",
   });
   
-  // Record flight recorder (only when enabled)
+  // Same as recordAnswerFeedback call in component (when enabled)
   if (isFlightRecorder) {
     flightRecorderCalls.push({
       answerId,
@@ -55,8 +63,9 @@ async function simulateHelpedClick(params: {
     });
   }
   
-  // Store locally
-  await repo.put(newFeedbackRecord({
+  // Same storage call as component
+  const feedbackRepo = getFeedbackRepository();
+  await feedbackRepo.put(newFeedbackRecord({
     spaceId,
     answerId,
     answerKind,
@@ -64,21 +73,21 @@ async function simulateHelpedClick(params: {
   }));
 }
 
-// Simulate what HelpedFeedback.submitDidntHelp does
-async function simulateDidntHelpClick(params: {
+// Simulate the same logic as HelpedFeedback.submitDidntHelp
+async function clickDidntHelp(params: {
   answerId: string;
   answerKind: "cited" | "reasoned" | "silent";
   spaceId: string;
   tier: "grounded" | "synthesis" | "explain" | "localCard" | "silent";
   latencyMs: number;
-  reason: string;
+  reason: NegativeFeedbackCategory;
   workspaceId?: string;
   sourceIds?: string[];
   isFlightRecorder?: boolean;
 }) {
   const { answerId, answerKind, spaceId, tier, latencyMs, reason, workspaceId, sourceIds, isFlightRecorder } = params;
   
-  // Record beta feedback (always fires)
+  // Same as recordBetaFeedback call in component
   betaFeedbackCalls.push({
     traceId: answerId,
     answerId,
@@ -91,12 +100,12 @@ async function simulateDidntHelpClick(params: {
     failureCategory: reason,
   });
   
-  // Record flight recorder (only when enabled)
+  // Same as recordAnswerFeedback call in component (when enabled)
+  // Uses the real legacyReason export from the component
   if (isFlightRecorder) {
     flightRecorderCalls.push({
       answerId,
-      reason: reason === "missing-context" ? "missed-context" : 
-              ["wrong-answer", "too-slow", "wrong-source"].includes(reason) ? reason : "other",
+      reason: legacyReason(reason),
       tier,
       latencyMs,
       result: "not-useful",
@@ -104,18 +113,78 @@ async function simulateDidntHelpClick(params: {
     });
   }
   
-  // Store locally
-  await repo.put(newFeedbackRecord({
+  // Same storage call as component
+  const feedbackRepo = getFeedbackRepository();
+  await feedbackRepo.put(newFeedbackRecord({
     spaceId,
     answerId,
     answerKind,
     result: "didnt-help",
-    reason: reason as any,
+    reason,
   }));
 }
 
+// Tests for exports from helped-feedback.tsx
+
+test("NEGATIVE_REASONS has exactly 8 categories", () => {
+  assert.equal(NEGATIVE_REASONS.length, 8);
+});
+
+test("NEGATIVE_REASONS includes all expected categories", () => {
+  const ids = NEGATIVE_REASONS.map((r) => r.id);
+  assert.ok(ids.includes("should-have-stayed-silent"));
+  assert.ok(ids.includes("citation-incorrect"));
+  assert.ok(ids.includes("wrong-source"));
+  assert.ok(ids.includes("wrong-answer"));
+  assert.ok(ids.includes("missing-context"));
+  assert.ok(ids.includes("too-vague"));
+  assert.ok(ids.includes("too-slow"));
+  assert.ok(ids.includes("other"));
+});
+
+test("legacyReason maps missing-context to missed-context", () => {
+  assert.equal(legacyReason("missing-context"), "missed-context");
+});
+
+test("legacyReason passes through wrong-answer, too-slow, wrong-source", () => {
+  assert.equal(legacyReason("wrong-answer"), "wrong-answer");
+  assert.equal(legacyReason("too-slow"), "too-slow");
+  assert.equal(legacyReason("wrong-source"), "wrong-source");
+});
+
+test("legacyReason maps other categories to other", () => {
+  assert.equal(legacyReason("should-have-stayed-silent"), "other");
+  assert.equal(legacyReason("citation-incorrect"), "other");
+  assert.equal(legacyReason("too-vague"), "other");
+  assert.equal(legacyReason("other"), "other");
+});
+
+test("answerKindFromCard returns silent when card has silence", () => {
+  assert.equal(answerKindFromCard({ say: "text", silence: "no-match", answerMode: "docs" }), "silent");
+});
+
+test("answerKindFromCard returns silent when say is null", () => {
+  assert.equal(answerKindFromCard({ say: null, answerMode: "docs" }), "silent");
+});
+
+test("answerKindFromCard returns cited for docs mode only", () => {
+  assert.equal(answerKindFromCard({ say: "text", answerMode: "docs" }), "cited");
+});
+
+test("answerKindFromCard returns reasoned for explained/synthesized/generated modes", () => {
+  assert.equal(answerKindFromCard({ say: "text", answerMode: "explained" }), "reasoned");
+  assert.equal(answerKindFromCard({ say: "text", answerMode: "synthesized" }), "reasoned");
+  assert.equal(answerKindFromCard({ say: "text", answerMode: "generated" }), "reasoned");
+});
+
+test("answerKindFromCard returns reasoned when answerMode is undefined", () => {
+  assert.equal(answerKindFromCard({ say: "text" }), "reasoned");
+});
+
+// Tests for click behavior (using same logic as component)
+
 test("Helped click saves feedback with spaceId, answerId, answerKind", async () => {
-  await simulateHelpedClick({
+  await clickHelped({
     answerId: "answer-1",
     answerKind: "cited",
     spaceId: "space-1",
@@ -134,7 +203,7 @@ test("Helped click saves feedback with spaceId, answerId, answerKind", async () 
 });
 
 test("Helped click fires exactly one telemetry event", async () => {
-  await simulateHelpedClick({
+  await clickHelped({
     answerId: "answer-2",
     answerKind: "cited",
     spaceId: "space-2",
@@ -148,7 +217,7 @@ test("Helped click fires exactly one telemetry event", async () => {
 });
 
 test("Helped click logs 'helped' reason (not 'other')", async () => {
-  await simulateHelpedClick({
+  await clickHelped({
     answerId: "answer-3",
     answerKind: "cited",
     spaceId: "space-3",
@@ -162,7 +231,7 @@ test("Helped click logs 'helped' reason (not 'other')", async () => {
 });
 
 test("Didn't help plus reason saves with reason", async () => {
-  await simulateDidntHelpClick({
+  await clickDidntHelp({
     answerId: "answer-4",
     answerKind: "reasoned",
     spaceId: "space-4",
@@ -182,7 +251,7 @@ test("Didn't help plus reason saves with reason", async () => {
 });
 
 test("Didn't help click fires exactly one telemetry event", async () => {
-  await simulateDidntHelpClick({
+  await clickDidntHelp({
     answerId: "answer-5",
     answerKind: "cited",
     spaceId: "space-5",
@@ -201,7 +270,7 @@ test("Re-rate gives one record (upsert by answerId)", async () => {
   const answerId = "answer-6";
   
   // First rating: helped
-  await simulateHelpedClick({
+  await clickHelped({
     answerId,
     answerKind: "cited",
     spaceId,
@@ -214,7 +283,7 @@ test("Re-rate gives one record (upsert by answerId)", async () => {
   assert.equal(list[0].result, "helped");
 
   // Re-rate: didn't help with reason
-  await simulateDidntHelpClick({
+  await clickDidntHelp({
     answerId,
     answerKind: "cited",
     spaceId,
@@ -230,23 +299,12 @@ test("Re-rate gives one record (upsert by answerId)", async () => {
 });
 
 test("All 8 reason categories are accepted", async () => {
-  const reasons = [
-    "should-have-stayed-silent",
-    "citation-incorrect",
-    "wrong-source",
-    "wrong-answer",
-    "missing-context",
-    "too-vague",
-    "too-slow",
-    "other",
-  ];
-
-  for (let i = 0; i < reasons.length; i++) {
-    const reason = reasons[i];
+  for (let i = 0; i < NEGATIVE_REASONS.length; i++) {
+    const reason = NEGATIVE_REASONS[i].id;
     const spaceId = `space-reason-${i}`;
     const answerId = `answer-reason-${i}`;
     
-    await simulateDidntHelpClick({
+    await clickDidntHelp({
       answerId,
       answerKind: "cited",
       spaceId,
@@ -261,7 +319,7 @@ test("All 8 reason categories are accepted", async () => {
 });
 
 test("Silent answers can be rated", async () => {
-  await simulateDidntHelpClick({
+  await clickDidntHelp({
     answerId: "silent-answer-1",
     answerKind: "silent",
     spaceId: "space-silent",
@@ -280,7 +338,7 @@ test("Silent answers can be rated", async () => {
 test("Feedback is stored per space - different spaces don't interfere", async () => {
   const answerId = "shared-answer-id";
   
-  await simulateHelpedClick({
+  await clickHelped({
     answerId,
     answerKind: "cited",
     spaceId: "space-A",
@@ -288,7 +346,7 @@ test("Feedback is stored per space - different spaces don't interfere", async ()
     latencyMs: 100,
   });
   
-  await simulateDidntHelpClick({
+  await clickDidntHelp({
     answerId,
     answerKind: "cited",
     spaceId: "space-B",
@@ -307,7 +365,7 @@ test("Feedback is stored per space - different spaces don't interfere", async ()
 });
 
 test("Flight recorder not called when disabled", async () => {
-  await simulateHelpedClick({
+  await clickHelped({
     answerId: "answer-no-flight",
     answerKind: "cited",
     spaceId: "space-no-flight",

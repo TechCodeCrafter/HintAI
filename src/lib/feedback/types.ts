@@ -3,6 +3,25 @@ import type { NegativeFeedbackCategory } from "../instrumentation/beta-telemetry
 /** The kind of answer that received feedback */
 export type AnswerKind = "cited" | "reasoned" | "silent";
 
+/** The 8 reason categories for "Didn't help" feedback. */
+export const NEGATIVE_REASONS: { id: NegativeFeedbackCategory; label: string }[] = [
+  { id: "should-have-stayed-silent", label: "Should have stayed silent" },
+  { id: "citation-incorrect", label: "Citation incorrect" },
+  { id: "wrong-source", label: "Wrong source" },
+  { id: "wrong-answer", label: "Wrong answer" },
+  { id: "missing-context", label: "Missing context" },
+  { id: "too-vague", label: "Too vague" },
+  { id: "too-slow", label: "Too slow" },
+  { id: "other", label: "Other" },
+];
+
+/** Map NegativeFeedbackCategory to legacy flight-recorder reason. */
+export function legacyReason(category: NegativeFeedbackCategory): "wrong-answer" | "too-slow" | "wrong-source" | "missed-context" | "other" {
+  if (category === "missing-context") return "missed-context";
+  if (category === "wrong-answer" || category === "too-slow" || category === "wrong-source") return category;
+  return "other";
+}
+
 /** A local feedback record stored per space */
 export type FeedbackRecord = {
   id: string;

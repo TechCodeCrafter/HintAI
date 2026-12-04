@@ -8,20 +8,15 @@ import { isFlightRecorder } from "@/lib/debug";
 import { recordAnswerFeedback } from "@/lib/instrumentation/flight-recorder";
 import type { AnswerTier } from "@/lib/search/answer-route";
 import { getFeedbackRepository } from "@/lib/feedback/repository";
-import { newFeedbackRecord, answerKindFromCard, type AnswerKind } from "@/lib/feedback/types";
+import {
+  newFeedbackRecord,
+  answerKindFromCard,
+  NEGATIVE_REASONS,
+  legacyReason,
+  type AnswerKind,
+} from "@/lib/feedback/types";
 
-export { answerKindFromCard };
-
-const NEGATIVE_REASONS: { id: NegativeFeedbackCategory; label: string }[] = [
-  { id: "should-have-stayed-silent", label: "Should have stayed silent" },
-  { id: "citation-incorrect", label: "Citation incorrect" },
-  { id: "wrong-source", label: "Wrong source" },
-  { id: "wrong-answer", label: "Wrong answer" },
-  { id: "missing-context", label: "Missing context" },
-  { id: "too-vague", label: "Too vague" },
-  { id: "too-slow", label: "Too slow" },
-  { id: "other", label: "Other" },
-];
+export { answerKindFromCard, NEGATIVE_REASONS, legacyReason };
 
 type HelpedFeedbackProps = {
   /** Required: unique answer identifier */
@@ -36,16 +31,10 @@ type HelpedFeedbackProps = {
   sourceIds?: string[];
 };
 
-function legacyReason(category: NegativeFeedbackCategory): "wrong-answer" | "too-slow" | "wrong-source" | "missed-context" | "other" {
-  if (category === "missing-context") return "missed-context";
-  if (category === "wrong-answer" || category === "too-slow" || category === "wrong-source") return category;
-  return "other";
-}
-
 /**
  * "Helped / Didn't help" feedback buttons.
  * Shows on every answer card (cited, reasoned, silent).
- * Clicking "Didn't help" opens a 7-reason picker.
+ * Clicking "Didn't help" opens an 8-reason picker.
  * Records feedback locally per space (upsert by answerId) and to telemetry.
  */
 export function HelpedFeedback({
