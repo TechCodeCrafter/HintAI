@@ -110,6 +110,11 @@ export type FolderScan = {
    * never loaded as sources. It is only asked which files recent commits changed.
    */
   git?: GitFiles;
+  /**
+   * The directory handle when scanned via File System Access API. Preserved
+   * for the file watcher to poll for changes without re-prompting.
+   */
+  directoryHandle?: DirectoryLike;
 };
 
 export type FolderPreview = {
@@ -144,6 +149,11 @@ export type FolderLoad = {
   recentChanges?: FileChange[];
   /** The load was stopped part-way (`isCancelled`). `pack` is incomplete. */
   cancelled?: boolean;
+  /**
+   * The directory handle for watching file changes. Available when loaded
+   * via File System Access API picker, not when via file input.
+   */
+  directoryHandle?: DirectoryLike;
 };
 
 export type FsEntry =
@@ -609,7 +619,7 @@ export async function scanDirectoryHandle(handle: DirectoryLike): Promise<Folder
 
   await walk(handle, "");
   const git = history.dir ? gitFilesFromDirectory(history.dir) : undefined;
-  return { selected, folderName, candidates, pdfs, skipLabels: [...skipLabels], failed, skippedFiles, ...(git ? { git } : {}) };
+  return { selected, folderName, candidates, pdfs, skipLabels: [...skipLabels], failed, skippedFiles, ...(git ? { git } : {}), directoryHandle: handle };
 }
 
 /** `.git` as a directory handle. Each folder is listed once, on first use. */
@@ -781,6 +791,7 @@ export async function packFromScan(scan: FolderScan, options?: FolderLoadOptions
     skippedFiles,
     recentChanges,
     ...(cancelled ? { cancelled: true } : {}),
+    ...(scan.directoryHandle ? { directoryHandle: scan.directoryHandle } : {}),
   };
 }
 
