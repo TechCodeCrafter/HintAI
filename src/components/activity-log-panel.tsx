@@ -114,10 +114,17 @@ export function ActivityLogPanel({
   const setIncludeNotesInSearch = useMeetHint((s) => s.setIncludeNotesInSearch);
 
   const loadEntries = useCallback(async () => {
+    // No spaceId means no space is active — don't load entries across spaces
+    if (!spaceId) {
+      setEntries([]);
+      onEntriesChange?.([]);
+      setLoaded(true);
+      return;
+    }
     try {
       const repo = getActivityLogRepository();
       // Scope entries to the active space; listForSpace uses a 30-day rolling window
-      const rows = spaceId ? await repo.listForSpace(spaceId) : await repo.list();
+      const rows = await repo.listForSpace(spaceId);
       setEntries(rows);
       onEntriesChange?.(rows);
     } catch {
@@ -134,7 +141,7 @@ export function ActivityLogPanel({
 
   async function handleSave() {
     const text = content.trim();
-    if (!text || saving) return;
+    if (!text || saving || !spaceId) return; // No space = can't save
 
     setSaving(true);
     try {
@@ -148,7 +155,7 @@ export function ActivityLogPanel({
 
       // Sync to file if enabled and folder handle available
       if (syncEnabled && hasFolder) {
-        const allEntries = spaceId ? await repo.listForSpace(spaceId) : await repo.list();
+        const allEntries = await repo.listForSpace(spaceId);
         const date = new Date(entry.createdAt);
         const dayEntries = allEntries.filter((e) => {
           const d = new Date(e.createdAt);
@@ -179,6 +186,8 @@ export function ActivityLogPanel({
   }
 
   async function handleDelete(id: string) {
+    if (!spaceId) return; // No space = no entries to delete
+    
     try {
       const repo = getActivityLogRepository();
       const entry = await repo.get(id);
@@ -187,7 +196,7 @@ export function ActivityLogPanel({
       // Sync to file if enabled — rewrite or remove the day file
       if (entry && syncEnabled && hasFolder) {
         const date = new Date(entry.createdAt);
-        const allEntries = spaceId ? await repo.listForSpace(spaceId) : await repo.list();
+        const allEntries = await repo.listForSpace(spaceId);
         const dayEntries = allEntries.filter((e) => {
           const d = new Date(e.createdAt);
           return (

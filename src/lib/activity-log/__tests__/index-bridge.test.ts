@@ -46,7 +46,7 @@ test("real repo folder named activity-log is NOT treated as activity log", () =>
   assert.equal(isActivityLogPath("src/activity-log/index.ts"), false);
 });
 
-test("entriesToPackFiles groups entries by date", () => {
+test("entriesToPackFiles creates one file per entry for stable citations", () => {
   const now = Date.now();
   const yesterday = now - 24 * 60 * 60 * 1000;
 
@@ -58,9 +58,12 @@ test("entriesToPackFiles groups entries by date", () => {
 
   const files = entriesToPackFiles(entries);
 
-  assert.equal(files.length, 2);
+  assert.equal(files.length, 3, "one file per entry for stable line numbers");
   assert.ok(files.every((f) => f.language === "markdown"));
   assert.ok(files.every((f) => isActivityLogPath(f.path)));
+  for (const entry of entries) {
+    assert.ok(files.some((f) => f.path.includes(entry.id)), `file for entry ${entry.id} should exist`);
+  }
 });
 
 test("entriesToPackFiles returns empty array for no entries", () => {
@@ -74,7 +77,7 @@ test("entriesToPackFiles includes entry content in file", () => {
 
   assert.equal(files.length, 1);
   assert.ok(files[0].content.includes("Fixed a tricky bug in the auth flow"));
-  assert.ok(files[0].content.includes("# Activity Log"));
+  assert.ok(files[0].path.includes(entry.id), "file path should include entry ID");
 });
 
 test("mergeActivityLogIntoFiles replaces old activity log files", () => {
@@ -151,25 +154,26 @@ test("deleting last entry removes activity-log files from pack", () => {
   assert.ok(!merged.some((f) => isActivityLogPath(f.path)));
 });
 
-test("same-day addition updates content not just paths", () => {
+test("same-day addition creates separate files (stable citations)", () => {
   const now = Date.now();
   const entry1 = { ...newActivityLogEntry("First note"), createdAt: now - 1000 };
   
   const files1 = entriesToPackFiles([entry1]);
   assert.equal(files1.length, 1);
   assert.ok(files1[0].content.includes("First note"));
-  assert.ok(!files1[0].content.includes("Second note"));
   
-  // Add second entry on same day
+  // Add second entry on same day — gets its own file
   const entry2 = { ...newActivityLogEntry("Second note"), createdAt: now };
   const files2 = entriesToPackFiles([entry1, entry2]);
   
-  // Same path but different content
-  assert.equal(files2.length, 1);
-  assert.equal(files2[0].path, files1[0].path, "same path");
-  assert.ok(files2[0].content.includes("First note"));
-  assert.ok(files2[0].content.includes("Second note"), "content must include new entry");
-  assert.notEqual(files2[0].content, files1[0].content, "content must be different");
+  // Each entry has its own file for stable line numbers
+  assert.equal(files2.length, 2, "each entry gets its own file");
+  assert.ok(files2.some((f) => f.path.includes(entry1.id)), "first entry file exists");
+  assert.ok(files2.some((f) => f.path.includes(entry2.id)), "second entry file exists");
+  
+  // First entry's file is unchanged
+  const file1After = files2.find((f) => f.path.includes(entry1.id));
+  assert.equal(file1After?.content, files1[0].content, "first entry content unchanged");
 });
 
 test("edit updates content for same path", () => {
@@ -189,27 +193,24 @@ test("edit updates content for same path", () => {
   assert.notEqual(files2[0].content, files1[0].content, "content must change after edit");
 });
 
-test("space-switch with same dates produces different content", () => {
+test("space-switch produces different files (different entry IDs)", () => {
   const now = Date.now();
   
-  // Space A entries
+  // Space A entry
   const spaceAEntry = { ...newActivityLogEntry("Space A secret data", "space-a"), createdAt: now };
   const spaceAFiles = entriesToPackFiles([spaceAEntry]);
   
-  // Space B entries on the same date
+  // Space B entry (different entry, different ID even if same timestamp)
   const spaceBEntry = { ...newActivityLogEntry("Space B confidential data", "space-b"), createdAt: now };
   const spaceBFiles = entriesToPackFiles([spaceBEntry]);
   
-  // Same date = same path
-  assert.equal(spaceAFiles[0].path, spaceBFiles[0].path, "same date = same path");
+  // Different entries = different paths (different IDs)
+  assert.notEqual(spaceAFiles[0].path, spaceBFiles[0].path, "different entries = different paths");
   
-  // But different content
   assert.ok(spaceAFiles[0].content.includes("Space A"));
   assert.ok(!spaceAFiles[0].content.includes("Space B"));
   assert.ok(spaceBFiles[0].content.includes("Space B"));
   assert.ok(!spaceBFiles[0].content.includes("Space A"));
-  assert.notEqual(spaceAFiles[0].content, spaceBFiles[0].content, 
-    "different spaces must have different content even on same date");
 });
 
 test("activity log citations show 'Your note' label", () => {
@@ -264,7 +265,7 @@ test("Search citation into __meethint_notes__/ matches in-memory note text word-
   assert.ok(contentLineIndex >= 0, "note content must appear word-for-word in pack file");
 });
 
-test("disk-synced file is byte-identical to in-memory version", () => {
+test("pack file content is deterministic for same entry", () => {
   const now = new Date(2024, 2, 15, 20, 30).getTime();
   const entry = { ...newActivityLogEntry("Test note"), createdAt: now };
   const files = entriesToPackFiles([entry]);
@@ -275,37 +276,37 @@ test("disk-synced file is byte-identical to in-memory version", () => {
   const content2 = files2[0].content;
 
   assert.equal(content1, content2, "content must be byte-identical across calls");
-
   assert.ok(content1.includes("2024-03-15 20:30"), "timestamp must include local time");
   assert.ok(content1.includes("(UTC"), "timestamp must include UTC offset");
-  assert.ok(content1.includes("# Activity Log — 2024-03-15"), "header must use local date");
 });
 
-test("pack path uses LOCAL date (not UTC)", () => {
+test("pack path uses entry ID (stable citations)", () => {
   const evening = new Date(2024, 2, 15, 20, 0).getTime();
   const entry = { ...newActivityLogEntry("Evening note"), createdAt: evening };
   const files = entriesToPackFiles([entry]);
 
-  assert.equal(files[0].path, "__meethint_notes__/2024-03-15.md");
+  assert.ok(files[0].path.startsWith("__meethint_notes__/"));
+  assert.ok(files[0].path.includes(entry.id), "pack path must include entry ID");
+  assert.ok(files[0].path.endsWith(".md"));
 });
 
-test("pack file name matches disk file name (activityLogFileName)", () => {
+test("activityLogPath still works for disk sync (day-based)", () => {
   const date = new Date(2024, 2, 15, 20, 0);
   const packPath = activityLogPath(date);
   const diskFileName = activityLogFileName(date);
 
-  assert.ok(packPath.endsWith(diskFileName), "pack path must end with disk file name");
+  assert.ok(packPath.endsWith(diskFileName), "activityLogPath for disk sync");
   assert.equal(packPath, `${ACTIVITY_LOG_PREFIX}/${diskFileName}`);
 });
 
-test("pack content equals dayLogContent for same entries and date", () => {
+test("dayLogContent formats entries by date for disk sync", () => {
   const evening = new Date(2024, 2, 15, 20, 0);
   const entry = { ...newActivityLogEntry("Evening note"), createdAt: evening.getTime() };
   
-  const packFiles = entriesToPackFiles([entry]);
   const diskContent = dayLogContent([entry], evening);
 
-  assert.equal(packFiles[0].content, diskContent, "pack and disk content must be byte-identical");
+  assert.ok(diskContent.includes("# Activity Log — 2024-03-15"), "disk file has date header");
+  assert.ok(diskContent.includes("Evening note"), "disk file has entry content");
 });
 
 test("filterOutActivityLogChunks removes only activity log chunks", () => {
@@ -446,4 +447,68 @@ test("disk-synced notes in pack are excluded from Claim Audit and respect toggle
   const noteHits = retrieve("What is the project deadline?", eligibleChunks);
   const matchesNote = noteHits.some((h) => "path" in h && isActivityLogPath(h.path));
   assert.ok(!matchesNote, "disk-synced notes must not appear in filtered retrieval");
+});
+
+test("editing one entry does not change another entry's file (citation stability)", () => {
+  const now = Date.now();
+  const entry1 = { ...newActivityLogEntry("First note with important info"), createdAt: now - 2000 };
+  const entry2 = { ...newActivityLogEntry("Second note"), createdAt: now - 1000 };
+  
+  const filesBefore = entriesToPackFiles([entry1, entry2]);
+  const file1Before = filesBefore.find((f) => f.path.includes(entry1.id));
+  const file2Before = filesBefore.find((f) => f.path.includes(entry2.id));
+  
+  assert.ok(file1Before);
+  assert.ok(file2Before);
+  
+  // Edit entry1 to add more content
+  const edited1 = { ...entry1, content: "First note with LOTS MORE important info and details" };
+  const filesAfter = entriesToPackFiles([edited1, entry2]);
+  const file1After = filesAfter.find((f) => f.path.includes(entry1.id));
+  const file2After = filesAfter.find((f) => f.path.includes(entry2.id));
+  
+  // Entry1's file changed
+  assert.notEqual(file1After?.content, file1Before.content, "edited entry file should change");
+  
+  // Entry2's file is UNCHANGED (critical for citation stability)
+  assert.equal(file2After?.path, file2Before.path, "unedited entry path unchanged");
+  assert.equal(file2After?.content, file2Before.content, "unedited entry content unchanged");
+});
+
+test("citation to earlier entry never silently points at different text", () => {
+  const now = Date.now();
+  const entry1 = { ...newActivityLogEntry("API key stored in vault"), createdAt: now - 2000 };
+  const entry2 = { ...newActivityLogEntry("Meeting at 3pm"), createdAt: now - 1000 };
+  
+  const files = entriesToPackFiles([entry1, entry2]);
+  const pack: RepoPack = {
+    id: "test-citation-stability",
+    name: "Test",
+    description: "Test",
+    files,
+    commits: [],
+  };
+  
+  const chunks = buildChunks(pack);
+  const entry1Chunk = chunks.find((c) => c.path.includes(entry1.id));
+  assert.ok(entry1Chunk, "entry1 should have a chunk");
+  
+  const originalLine = entry1Chunk.startLine;
+  const originalText = entry1Chunk.text;
+  
+  // Simulate editing entry1
+  const edited1 = { ...entry1, content: "Secret API key is now in a different vault system\nWith extra lines\nAnd more" };
+  const filesAfter = entriesToPackFiles([edited1, entry2]);
+  const packAfter: RepoPack = { ...pack, files: filesAfter };
+  
+  const chunksAfter = buildChunks(packAfter);
+  
+  // Entry2's chunk should be UNCHANGED (line numbers, text, everything)
+  const entry2ChunkBefore = chunks.find((c) => c.path.includes(entry2.id));
+  const entry2ChunkAfter = chunksAfter.find((c) => c.path.includes(entry2.id));
+  
+  assert.ok(entry2ChunkBefore);
+  assert.ok(entry2ChunkAfter);
+  assert.equal(entry2ChunkAfter.startLine, entry2ChunkBefore.startLine, "line number stable");
+  assert.equal(entry2ChunkAfter.text, entry2ChunkBefore.text, "text unchanged");
 });

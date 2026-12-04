@@ -44,32 +44,29 @@ function formatEntryContent(entry: ActivityLogEntry): string {
 }
 
 /**
- * Groups entries by LOCAL date and formats them as markdown documents.
+ * Returns the file path for a single activity log entry.
+ * Uses entry ID for stable file identity so edits don't shift other entries' lines.
+ */
+export function activityLogEntryPath(entry: ActivityLogEntry): string {
+  return `${ACTIVITY_LOG_PREFIX}/${entry.id}.md`;
+}
+
+/**
+ * Creates one file per entry with stable line numbers.
  * Returns RepoFile objects ready to be merged into the pack.
  * 
- * Uses LOCAL time boundaries so pack files and disk files are byte-identical.
+ * Each entry gets its own file so edits don't shift other entries' lines.
+ * File path uses entry ID for stable identity: `__meethint_notes__/{id}.md`
  */
 export function entriesToPackFiles(entries: ActivityLogEntry[]): RepoFile[] {
   if (entries.length === 0) return [];
 
-  const byDate = new Map<string, ActivityLogEntry[]>();
-
-  for (const entry of entries) {
-    const date = new Date(entry.createdAt);
-    const path = activityLogPath(date);
-    const existing = byDate.get(path) ?? [];
-    existing.push(entry);
-    byDate.set(path, existing);
-  }
-
   const files: RepoFile[] = [];
 
-  for (const [path, dayEntries] of byDate) {
-    const sorted = [...dayEntries].sort((a, b) => a.createdAt - b.createdAt);
-    const date = new Date(sorted[0].createdAt);
-    const header = `# Activity Log — ${formatLocalDate(date)}\n\n`;
-
-    const content = header + sorted.map(formatEntryContent).join("\n");
+  for (const entry of entries) {
+    const path = activityLogEntryPath(entry);
+    const time = formatTimestamp(entry.createdAt);
+    const content = `## ${time}\n\n${entry.content}\n`;
 
     files.push({
       path,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Calendar,
@@ -151,6 +151,12 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const [keysOpen, setKeysOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [activityLogOpen, setActivityLogOpen] = useState(false);
+  const handleActivityLogEntriesChange = useCallback(
+    (entries: import("@/lib/activity-log/types").ActivityLogEntry[]) => {
+      useMeetHint.getState().updateActivityLogFiles(entries);
+    },
+    [],
+  );
   const [mobilePane, setMobilePane] = useState<MobilePane>("room");
   const [adding, setAdding] = useState(false);
   // Until boot finishes, the store may still hold the demo pack or the last
@@ -748,7 +754,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
         open={activityLogOpen}
         onClose={() => setActivityLogOpen(false)}
         spaceId={activeSpaceId ?? undefined}
-        onEntriesChange={(entries) => useMeetHint.getState().updateActivityLogFiles(entries)}
+        onEntriesChange={handleActivityLogEntriesChange}
       />
     </div>
   );

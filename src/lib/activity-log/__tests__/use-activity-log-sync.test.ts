@@ -4,9 +4,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-// Read the source file to verify the race condition protection exists
+// Read the source files to verify the race condition protection exists
 const source = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "../use-activity-log-sync.ts"),
+  "utf8"
+);
+
+const panelSource = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), "../../../components/activity-log-panel.tsx"),
   "utf8"
 );
 
@@ -46,5 +51,22 @@ test("useActivityLogSync increments epoch on each load", () => {
   assert.ok(
     source.includes("++loadEpoch") || source.includes("loadEpoch++") || source.includes("loadEpoch + 1"),
     "useActivityLogSync must increment epoch on each load"
+  );
+});
+
+test("ActivityLogPanel passes [] when no spaceId (no cross-space loading)", () => {
+  // The panel must NOT call repo.list() when spaceId is undefined
+  // It should pass [] to onEntriesChange instead
+  assert.ok(
+    panelSource.includes("if (!spaceId)"),
+    "ActivityLogPanel must check for missing spaceId"
+  );
+  assert.ok(
+    panelSource.includes("onEntriesChange?.([])"),
+    "ActivityLogPanel must pass [] to onEntriesChange when no spaceId"
+  );
+  assert.ok(
+    !panelSource.includes("repo.list()"),
+    "ActivityLogPanel must NOT call repo.list() (would load across all spaces)"
   );
 });
