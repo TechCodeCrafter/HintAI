@@ -6,23 +6,37 @@ import {
   entriesToPackFiles,
   mergeActivityLogIntoFiles,
   ACTIVITY_LOG_LABEL,
+  ACTIVITY_LOG_PREFIX,
 } from "../index-bridge.ts";
 import { newActivityLogEntry } from "../types.ts";
 import type { RepoFile } from "../../repo/types.ts";
 import { citationChipText } from "../../search/cite.ts";
 import type { FileCitation } from "../../repo/types.ts";
 
-test("activityLogPath formats date correctly", () => {
-  const date = new Date("2024-03-15T10:30:00Z");
-  assert.equal(activityLogPath(date), "activity-log/2024-03-15.md");
+test("ACTIVITY_LOG_PREFIX uses reserved synthetic path", () => {
+  assert.equal(ACTIVITY_LOG_PREFIX, "__meethint_notes__");
 });
 
-test("isActivityLogPath identifies activity log paths", () => {
-  assert.equal(isActivityLogPath("activity-log/2024-03-15.md"), true);
-  assert.equal(isActivityLogPath("activity-log/2024-01-01.md"), true);
+test("activityLogPath formats date correctly with reserved prefix", () => {
+  const date = new Date("2024-03-15T10:30:00Z");
+  assert.equal(activityLogPath(date), "__meethint_notes__/2024-03-15.md");
+});
+
+test("isActivityLogPath identifies reserved paths only", () => {
+  // Reserved prefix paths are activity log
+  assert.equal(isActivityLogPath("__meethint_notes__/2024-03-15.md"), true);
+  assert.equal(isActivityLogPath("__meethint_notes__/2024-01-01.md"), true);
+  // Regular code paths are NOT activity log
   assert.equal(isActivityLogPath("src/index.ts"), false);
-  assert.equal(isActivityLogPath("activity-log/"), false);
-  assert.equal(isActivityLogPath("activity-log.md"), false);
+  assert.equal(isActivityLogPath("__meethint_notes__/"), false);
+  assert.equal(isActivityLogPath("__meethint_notes__.md"), false);
+});
+
+test("real repo folder named activity-log is NOT treated as activity log", () => {
+  // A real repo folder named "activity-log" should NOT be dropped or audit-ignored
+  assert.equal(isActivityLogPath("activity-log/2024-03-15.md"), false);
+  assert.equal(isActivityLogPath("activity-log/notes.md"), false);
+  assert.equal(isActivityLogPath("src/activity-log/index.ts"), false);
 });
 
 test("entriesToPackFiles groups entries by date", () => {
@@ -59,12 +73,12 @@ test("entriesToPackFiles includes entry content in file", () => {
 test("mergeActivityLogIntoFiles replaces old activity log files", () => {
   const existing: RepoFile[] = [
     { path: "src/index.ts", language: "typescript", content: "// code" },
-    { path: "activity-log/2024-03-14.md", language: "markdown", content: "# Old" },
+    { path: "__meethint_notes__/2024-03-14.md", language: "markdown", content: "# Old" },
     { path: "README.md", language: "markdown", content: "# Project" },
   ];
 
   const newLogFiles: RepoFile[] = [
-    { path: "activity-log/2024-03-15.md", language: "markdown", content: "# New" },
+    { path: "__meethint_notes__/2024-03-15.md", language: "markdown", content: "# New" },
   ];
 
   const merged = mergeActivityLogIntoFiles(existing, newLogFiles);
@@ -72,33 +86,37 @@ test("mergeActivityLogIntoFiles replaces old activity log files", () => {
   assert.equal(merged.length, 3);
   assert.ok(merged.some((f) => f.path === "src/index.ts"));
   assert.ok(merged.some((f) => f.path === "README.md"));
-  assert.ok(merged.some((f) => f.path === "activity-log/2024-03-15.md"));
-  assert.ok(!merged.some((f) => f.path === "activity-log/2024-03-14.md"));
+  assert.ok(merged.some((f) => f.path === "__meethint_notes__/2024-03-15.md"));
+  assert.ok(!merged.some((f) => f.path === "__meethint_notes__/2024-03-14.md"));
 });
 
-test("mergeActivityLogIntoFiles preserves non-activity-log files", () => {
+test("mergeActivityLogIntoFiles preserves non-activity-log files including real activity-log folders", () => {
   const existing: RepoFile[] = [
     { path: "src/app.ts", language: "typescript", content: "app code" },
     { path: "docs/guide.md", language: "markdown", content: "guide" },
+    // A real repo folder named activity-log should be preserved
+    { path: "activity-log/team-notes.md", language: "markdown", content: "real team notes" },
   ];
 
   const newLogFiles: RepoFile[] = [
-    { path: "activity-log/2024-03-15.md", language: "markdown", content: "log" },
+    { path: "__meethint_notes__/2024-03-15.md", language: "markdown", content: "log" },
   ];
 
   const merged = mergeActivityLogIntoFiles(existing, newLogFiles);
 
-  assert.equal(merged.length, 3);
+  assert.equal(merged.length, 4);
   assert.ok(merged.some((f) => f.path === "src/app.ts"));
   assert.ok(merged.some((f) => f.path === "docs/guide.md"));
-  assert.ok(merged.some((f) => f.path === "activity-log/2024-03-15.md"));
+  assert.ok(merged.some((f) => f.path === "activity-log/team-notes.md"), 
+    "real repo activity-log folder must be preserved");
+  assert.ok(merged.some((f) => f.path === "__meethint_notes__/2024-03-15.md"));
 });
 
 test("empty entries clears all activity-log files from pack", () => {
   const existing: RepoFile[] = [
     { path: "src/index.ts", language: "typescript", content: "// code" },
-    { path: "activity-log/2024-03-14.md", language: "markdown", content: "# Day 1" },
-    { path: "activity-log/2024-03-15.md", language: "markdown", content: "# Day 2" },
+    { path: "__meethint_notes__/2024-03-14.md", language: "markdown", content: "# Day 1" },
+    { path: "__meethint_notes__/2024-03-15.md", language: "markdown", content: "# Day 2" },
     { path: "README.md", language: "markdown", content: "# Project" },
   ];
 
@@ -114,7 +132,7 @@ test("empty entries clears all activity-log files from pack", () => {
 test("deleting last entry removes activity-log files from pack", () => {
   const existing: RepoFile[] = [
     { path: "src/index.ts", language: "typescript", content: "// code" },
-    { path: "activity-log/2024-03-15.md", language: "markdown", content: "# Log" },
+    { path: "__meethint_notes__/2024-03-15.md", language: "markdown", content: "# Log" },
   ];
 
   // After deleting the last entry, entriesToPackFiles returns []
@@ -126,12 +144,73 @@ test("deleting last entry removes activity-log files from pack", () => {
   assert.ok(!merged.some((f) => isActivityLogPath(f.path)));
 });
 
+test("same-day addition updates content not just paths", () => {
+  const now = Date.now();
+  const entry1 = { ...newActivityLogEntry("First note"), createdAt: now - 1000 };
+  
+  const files1 = entriesToPackFiles([entry1]);
+  assert.equal(files1.length, 1);
+  assert.ok(files1[0].content.includes("First note"));
+  assert.ok(!files1[0].content.includes("Second note"));
+  
+  // Add second entry on same day
+  const entry2 = { ...newActivityLogEntry("Second note"), createdAt: now };
+  const files2 = entriesToPackFiles([entry1, entry2]);
+  
+  // Same path but different content
+  assert.equal(files2.length, 1);
+  assert.equal(files2[0].path, files1[0].path, "same path");
+  assert.ok(files2[0].content.includes("First note"));
+  assert.ok(files2[0].content.includes("Second note"), "content must include new entry");
+  assert.notEqual(files2[0].content, files1[0].content, "content must be different");
+});
+
+test("edit updates content for same path", () => {
+  const now = Date.now();
+  const entry = { ...newActivityLogEntry("Original note"), createdAt: now };
+  
+  const files1 = entriesToPackFiles([entry]);
+  assert.ok(files1[0].content.includes("Original note"));
+  
+  // Edit the entry content
+  const edited = { ...entry, content: "Edited note", updatedAt: Date.now() };
+  const files2 = entriesToPackFiles([edited]);
+  
+  assert.equal(files2[0].path, files1[0].path, "same path");
+  assert.ok(files2[0].content.includes("Edited note"));
+  assert.ok(!files2[0].content.includes("Original note"));
+  assert.notEqual(files2[0].content, files1[0].content, "content must change after edit");
+});
+
+test("space-switch with same dates produces different content", () => {
+  const now = Date.now();
+  
+  // Space A entries
+  const spaceAEntry = { ...newActivityLogEntry("Space A secret data", "space-a"), createdAt: now };
+  const spaceAFiles = entriesToPackFiles([spaceAEntry]);
+  
+  // Space B entries on the same date
+  const spaceBEntry = { ...newActivityLogEntry("Space B confidential data", "space-b"), createdAt: now };
+  const spaceBFiles = entriesToPackFiles([spaceBEntry]);
+  
+  // Same date = same path
+  assert.equal(spaceAFiles[0].path, spaceBFiles[0].path, "same date = same path");
+  
+  // But different content
+  assert.ok(spaceAFiles[0].content.includes("Space A"));
+  assert.ok(!spaceAFiles[0].content.includes("Space B"));
+  assert.ok(spaceBFiles[0].content.includes("Space B"));
+  assert.ok(!spaceBFiles[0].content.includes("Space A"));
+  assert.notEqual(spaceAFiles[0].content, spaceBFiles[0].content, 
+    "different spaces must have different content even on same date");
+});
+
 test("activity log citations show 'Your note' label", () => {
   const activityLogCitation: FileCitation = {
     kind: "file",
-    path: "activity-log/2024-03-15.md",
+    path: "__meethint_notes__/2024-03-15.md",
     line: 5,
-    label: "activity-log/2024-03-15.md:5",
+    label: "__meethint_notes__/2024-03-15.md:5",
   };
   
   const regularCitation: FileCitation = {
@@ -141,13 +220,24 @@ test("activity log citations show 'Your note' label", () => {
     label: "src/index.ts:10",
   };
   
+  // Real repo folder named activity-log should NOT get the label
+  const realActivityLogCitation: FileCitation = {
+    kind: "file",
+    path: "activity-log/team-notes.md",
+    line: 3,
+    label: "activity-log/team-notes.md:3",
+  };
+  
   const activityChip = citationChipText(activityLogCitation);
   const regularChip = citationChipText(regularCitation);
+  const realActivityLogChip = citationChipText(realActivityLogCitation);
   
   assert.ok(activityChip.includes(ACTIVITY_LOG_LABEL), 
     `activity log citation should show "${ACTIVITY_LOG_LABEL}" label`);
   assert.ok(!regularChip.includes(ACTIVITY_LOG_LABEL),
     "regular citation should not show activity log label");
+  assert.ok(!realActivityLogChip.includes(ACTIVITY_LOG_LABEL),
+    "real repo folder named activity-log should not show activity log label");
 });
 
 test("ACTIVITY_LOG_LABEL is 'Your note'", () => {

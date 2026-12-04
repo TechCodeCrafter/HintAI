@@ -39,33 +39,71 @@ test("unsupported speech stays yellow with no citation", () => {
 });
 
 test("activity-log entries never mark a claim as supported", () => {
-  const activityLogContent = "I fixed the exporter retry bug today and it now caps at three attempts";
-  const packWithActivityLog = {
-    ...NORTHSTAR,
+  // Create a pack with ONLY an activity log file containing the claim text
+  // If activity log exclusion fails, this would be the only match and would be "supported"
+  const activityLogContent = "The secret project codename is PEGASUS and launches next Tuesday";
+  const packWithOnlyActivityLog = {
+    id: "test-activity-log",
+    name: "Test Pack",
+    description: "Test",
     files: [
-      ...NORTHSTAR.files,
       {
-        path: "activity-log/2024-03-15.md",
+        path: "__meethint_notes__/2024-03-15.md",
         language: "markdown" as const,
         content: `# Activity Log\n\n## 2024-03-15 10:30 (UTC+0)\n\n${activityLogContent}\n`,
       },
     ],
+    commits: [],
   };
   
-  const chunksWithLog = buildChunks(packWithActivityLog);
+  const chunksWithLog = buildChunks(packWithOnlyActivityLog);
   
-  // The claim matches the activity log content, but should NOT be marked supported
+  // The claim matches the activity log content exactly, but MUST be unverified
+  // because self-typed notes should never support claims
   const admitted = claimAdmit(
-    "caps at three attempts",
-    packWithActivityLog,
+    "The secret project codename is PEGASUS",
+    packWithOnlyActivityLog,
     chunksWithLog,
   );
   
-  // Even though the text matches the activity log, it should be unverified
-  // because self-typed notes should never support claims
-  if (admitted.status === "supported" && admitted.evidence?.length) {
-    const evidence = admitted.evidence[0];
-    assert.ok(evidence.kind !== "text" || !evidence.path.startsWith("activity-log/"),
-      "activity-log paths must be excluded from claim audit scoring");
-  }
+  assert.equal(admitted.status, "unverified", 
+    "activity-log-only matches must NOT support claims");
+  assert.equal(admitted.evidence, null,
+    "activity-log matches must not produce evidence");
+});
+
+test("activity-log entries excluded before retrieval so they cannot crowd out real evidence", () => {
+  // Pack with both activity log (matching) and real code (also matching)
+  const packMixed = {
+    id: "test-mixed",
+    name: "Test Pack",
+    description: "Test",
+    files: [
+      {
+        path: "__meethint_notes__/2024-03-15.md",
+        language: "markdown" as const,
+        content: "# Activity Log\n\nRetry attempts are capped at three for stability\n",
+      },
+      ...NORTHSTAR.files,
+    ],
+    commits: [],
+  };
+  
+  const mixedChunks = buildChunks(packMixed);
+  
+  // Should find evidence from NORTHSTAR, not from the activity log
+  const admitted = claimAdmit(
+    "Attempts are capped at three because the payment gateway stalls",
+    packMixed,
+    mixedChunks,
+  );
+  
+  // The real code should be found and support the claim
+  assert.equal(admitted.status, "supported");
+  assert.ok(admitted.evidence?.length);
+  const evidence = admitted.evidence![0];
+  assert.ok(evidence.kind === "text");
+  // Evidence must come from real code, not from __meethint_notes__
+  assert.ok(!evidence.path.startsWith("__meethint_notes__/"),
+    "evidence must not come from activity log");
 });

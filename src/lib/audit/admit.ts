@@ -45,10 +45,9 @@ export function claimAdmit(
   chunks: IndexedChunk[],
   material?: SpaceMaterialView,
 ): ClaimAdmit {
-  // Filter out activity-log hits: self-typed notes should never mark a claim 'supported'
-  const hits = retrieve(utterance, chunks)
-    .filter(isFileHit)
-    .filter((hit) => !isActivityLogPath(hit.path));
+  // Filter out activity-log chunks BEFORE retrieval so they can't crowd out real evidence
+  const eligibleChunks = chunks.filter((chunk) => !isActivityLogPath(chunk.path));
+  const hits = retrieve(utterance, eligibleChunks).filter(isFileHit);
   const supported: Evidence[] = [];
   for (const hit of hits) {
     const evidence = evidenceFromHit(hit, pack, material);

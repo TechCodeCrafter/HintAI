@@ -1,13 +1,19 @@
 /**
  * Bridge between activity log entries and the pack indexer.
- * Exposes entries as markdown documents under 'activity-log/YYYY-MM-DD.md'
+ * Exposes entries as markdown documents under a reserved synthetic path
  * so they're searchable and go through the same word-level verification.
+ * 
+ * Uses __meethint_notes__/ prefix to avoid collision with real repo folders.
  */
 import type { RepoFile } from "../repo/types.ts";
 import type { ActivityLogEntry } from "./types.ts";
 import { formatTimestamp } from "./types.ts";
 
-export const ACTIVITY_LOG_PREFIX = "activity-log";
+/**
+ * Reserved synthetic prefix for activity log files.
+ * Uses double-underscore convention to avoid collision with real repo folders.
+ */
+export const ACTIVITY_LOG_PREFIX = "__meethint_notes__";
 
 /** Label shown in citations for activity log sources */
 export const ACTIVITY_LOG_LABEL = "Your note";

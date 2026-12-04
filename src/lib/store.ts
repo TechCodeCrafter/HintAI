@@ -2028,10 +2028,13 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     const activityFiles = entriesToPackFiles(entries);
     // Always merge (even with empty activityFiles) to clear stale activity-log files
     const mergedFiles = mergeActivityLogIntoFiles(state.pack.files, activityFiles);
-    // Skip update if the file list is unchanged
+    // Skip update if file list AND content are unchanged (compare content, not just paths)
     if (
       mergedFiles.length === state.pack.files.length &&
-      mergedFiles.every((f, i) => state.pack.files[i]?.path === f.path)
+      mergedFiles.every((f, i) => {
+        const existing = state.pack.files[i];
+        return existing?.path === f.path && existing?.content === f.content;
+      })
     ) {
       return;
     }
