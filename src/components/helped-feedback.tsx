@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/cn";
 import { recordBetaFeedback, type NegativeFeedbackCategory } from "@/lib/instrumentation/beta-telemetry";
 import { isFlightRecorder } from "@/lib/debug";
 import { recordAnswerFeedback } from "@/lib/instrumentation/flight-recorder";
 import type { AnswerTier } from "@/lib/search/answer-route";
 import { getFeedbackRepository } from "@/lib/feedback/repository";
-import { newFeedbackRecord, type AnswerKind } from "@/lib/feedback/types";
+import { newFeedbackRecord, answerKindFromCard, type AnswerKind } from "@/lib/feedback/types";
+
+export { answerKindFromCard };
 
 const NEGATIVE_REASONS: { id: NegativeFeedbackCategory; label: string }[] = [
   { id: "should-have-stayed-silent", label: "Should have stayed silent" },
@@ -22,13 +23,15 @@ const NEGATIVE_REASONS: { id: NegativeFeedbackCategory; label: string }[] = [
 ];
 
 type HelpedFeedbackProps = {
-  traceId: string;
+  /** Required: unique answer identifier */
   answerId: string;
+  /** Required: answer type for local storage */
   answerKind: AnswerKind;
   tier: AnswerTier;
   latencyMs: number;
   workspaceId?: string;
-  spaceId?: string;
+  /** Required for local storage - feedback is stored per space */
+  spaceId: string;
   sourceIds?: string[];
 };
 
@@ -40,11 +43,11 @@ function legacyReason(category: NegativeFeedbackCategory): "wrong-answer" | "too
 
 /**
  * "Helped / Didn't help" feedback buttons.
- * Shows on every answer card. Clicking "Didn't help" opens a reason picker.
- * Records feedback locally per space and to telemetry.
+ * Shows on every answer card (cited, reasoned, silent).
+ * Clicking "Didn't help" opens a 7-reason picker.
+ * Records feedback locally per space (upsert by answerId) and to telemetry.
  */
 export function HelpedFeedback({
-  traceId,
   answerId,
   answerKind,
   tier,
@@ -58,7 +61,7 @@ export function HelpedFeedback({
 
   async function submitHelped() {
     recordBetaFeedback({
-      traceId,
+      traceId: answerId,
       answerId,
       workspaceId,
       spaceId,
@@ -69,29 +72,27 @@ export function HelpedFeedback({
     });
     if (isFlightRecorder()) {
       recordAnswerFeedback({
-        answerId: answerId ?? traceId,
+        answerId,
         reason: "other",
         tier,
         latencyMs,
         result: "useful",
       });
     }
-    if (spaceId) {
-      const repo = getFeedbackRepository();
-      await repo.put(newFeedbackRecord({
-        spaceId,
-        answerId,
-        answerKind,
-        result: "helped",
-      }));
-    }
+    const repo = getFeedbackRepository();
+    await repo.put(newFeedbackRecord({
+      spaceId,
+      answerId,
+      answerKind,
+      result: "helped",
+    }));
     setSent("helped");
     setShowReasons(false);
   }
 
   async function submitDidntHelp(category: NegativeFeedbackCategory) {
     recordBetaFeedback({
-      traceId,
+      traceId: answerId,
       answerId,
       workspaceId,
       spaceId,
@@ -103,7 +104,7 @@ export function HelpedFeedback({
     });
     if (isFlightRecorder()) {
       recordAnswerFeedback({
-        answerId: answerId ?? traceId,
+        answerId,
         reason: legacyReason(category),
         tier,
         latencyMs,
@@ -111,16 +112,14 @@ export function HelpedFeedback({
         failureCategory: category,
       });
     }
-    if (spaceId) {
-      const repo = getFeedbackRepository();
-      await repo.put(newFeedbackRecord({
-        spaceId,
-        answerId,
-        answerKind,
-        result: "didnt-help",
-        reason: category,
-      }));
-    }
+    const repo = getFeedbackRepository();
+    await repo.put(newFeedbackRecord({
+      spaceId,
+      answerId,
+      answerKind,
+      result: "didnt-help",
+      reason: category,
+    }));
     setSent("didnt-help");
     setShowReasons(false);
   }

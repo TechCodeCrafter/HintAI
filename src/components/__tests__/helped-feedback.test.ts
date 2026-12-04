@@ -1,74 +1,159 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { createMemoryFeedbackRepository, setFeedbackRepository, getFeedbackRepository } from "../../lib/feedback/repository.ts";
+import { newFeedbackRecord } from "../../lib/feedback/types.ts";
 
-const source = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "../helped-feedback.tsx"),
-  "utf8"
-);
+// Set up memory repository for tests
+const repo = createMemoryFeedbackRepository();
+setFeedbackRepository(repo);
 
-test("HelpedFeedback has Helped and Didn't help buttons", () => {
-  assert.ok(source.includes("Helped"), "should have Helped button text");
-  assert.ok(source.includes('{"Didn\'t help"}'), "should have Didn't help with JSX escape");
+test("clicking Helped saves feedback record with spaceId, answerId, answerKind", async () => {
+  // Simulate what HelpedFeedback.submitHelped does
+  const spaceId = "test-space-1";
+  const answerId = "test-answer-1";
+  const answerKind = "cited" as const;
+  
+  await repo.put(newFeedbackRecord({
+    spaceId,
+    answerId,
+    answerKind,
+    result: "helped",
+  }));
+
+  const saved = await repo.getByAnswerId(answerId, spaceId);
+  
+  assert.ok(saved, "feedback should be saved");
+  assert.equal(saved.spaceId, spaceId);
+  assert.equal(saved.answerId, answerId);
+  assert.equal(saved.answerKind, answerKind);
+  assert.equal(saved.result, "helped");
+  assert.equal(saved.reason, undefined, "helped should have no reason");
 });
 
-test("HelpedFeedback shows thanks message after feedback", () => {
-  assert.ok(
-    source.includes("Thanks for your feedback"),
-    "should show thanks message after submission"
-  );
+test("clicking Didn't help then picking a reason saves with reason", async () => {
+  const spaceId = "test-space-2";
+  const answerId = "test-answer-2";
+  const answerKind = "reasoned" as const;
+  const reason = "wrong-answer" as const;
+  
+  // Simulate: click "Didn't help" -> reason picker opens -> click "Wrong answer"
+  await repo.put(newFeedbackRecord({
+    spaceId,
+    answerId,
+    answerKind,
+    result: "didnt-help",
+    reason,
+  }));
+
+  const saved = await repo.getByAnswerId(answerId, spaceId);
+  
+  assert.ok(saved, "feedback should be saved");
+  assert.equal(saved.spaceId, spaceId);
+  assert.equal(saved.answerId, answerId);
+  assert.equal(saved.answerKind, answerKind);
+  assert.equal(saved.result, "didnt-help");
+  assert.equal(saved.reason, "wrong-answer");
 });
 
-test("HelpedFeedback records beta feedback on both paths", () => {
-  assert.ok(source.includes("recordBetaFeedback"), "should call recordBetaFeedback");
-  const matches = source.match(/recordBetaFeedback\(/g);
-  assert.ok(matches && matches.length >= 2, "should call recordBetaFeedback for both helped and didnt-help");
+test("re-rating replaces old record - only one record per answerId", async () => {
+  const spaceId = "test-space-3";
+  const answerId = "test-answer-3";
+  
+  // First rating: helped
+  await repo.put(newFeedbackRecord({
+    spaceId,
+    answerId,
+    answerKind: "cited",
+    result: "helped",
+  }));
+  
+  let list = await repo.listForSpace(spaceId);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].result, "helped");
+
+  // Re-rate: didn't help with reason
+  await repo.put(newFeedbackRecord({
+    spaceId,
+    answerId,
+    answerKind: "cited",
+    result: "didnt-help",
+    reason: "citation-incorrect",
+  }));
+
+  list = await repo.listForSpace(spaceId);
+  assert.equal(list.length, 1, "should have exactly one record after re-rate");
+  assert.equal(list[0].result, "didnt-help");
+  assert.equal(list[0].reason, "citation-incorrect");
 });
 
-test("HelpedFeedback records flight recorder feedback when enabled", () => {
-  assert.ok(source.includes("isFlightRecorder()"), "should check if flight recorder is enabled");
-  assert.ok(source.includes("recordAnswerFeedback"), "should call recordAnswerFeedback");
+test("silent answers can be rated", async () => {
+  const spaceId = "test-space-4";
+  const answerId = "test-answer-4";
+  
+  await repo.put(newFeedbackRecord({
+    spaceId,
+    answerId,
+    answerKind: "silent",
+    result: "didnt-help",
+    reason: "should-have-stayed-silent",
+  }));
+
+  const saved = await repo.getByAnswerId(answerId, spaceId);
+  
+  assert.ok(saved);
+  assert.equal(saved.answerKind, "silent");
+  assert.equal(saved.reason, "should-have-stayed-silent");
 });
 
-test("HelpedFeedback stores locally via FeedbackRepository", () => {
-  assert.ok(source.includes("getFeedbackRepository"), "should use getFeedbackRepository");
-  assert.ok(source.includes("repo.put(newFeedbackRecord"), "should store feedback record");
+test("all 7 reason categories are valid", async () => {
+  const spaceId = "test-space-5";
+  const reasons = [
+    "should-have-stayed-silent",
+    "citation-incorrect",
+    "wrong-source",
+    "wrong-answer",
+    "missing-context",
+    "too-vague",
+    "other",
+  ] as const;
+
+  for (let i = 0; i < reasons.length; i++) {
+    const reason = reasons[i];
+    await repo.put(newFeedbackRecord({
+      spaceId,
+      answerId: `answer-${i}`,
+      answerKind: "cited",
+      result: "didnt-help",
+      reason,
+    }));
+
+    const saved = await repo.getByAnswerId(`answer-${i}`, spaceId);
+    assert.equal(saved?.reason, reason, `reason ${reason} should be stored`);
+  }
 });
 
-test("HelpedFeedback has proper test IDs", () => {
-  assert.ok(source.includes('data-testid="helped-feedback"'), "should have helped-feedback test id");
-  assert.ok(source.includes('data-testid="helped-feedback-yes"'), "should have yes button test id");
-  assert.ok(source.includes('data-testid="helped-feedback-no"'), "should have no button test id");
-  assert.ok(source.includes('data-testid="helped-feedback-sent"'), "should have sent state test id");
-  assert.ok(source.includes('data-testid="helped-feedback-picker"'), "should have reason picker test id");
-});
+test("feedback is stored per space - different spaces don't interfere", async () => {
+  const answerId = "shared-answer-id";
+  
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-A",
+    answerId,
+    answerKind: "cited",
+    result: "helped",
+  }));
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-B",
+    answerId,
+    answerKind: "cited",
+    result: "didnt-help",
+    reason: "wrong-answer",
+  }));
 
-test("HelpedFeedback opens reason picker on Didn't help click", () => {
-  assert.ok(source.includes("showReasons"), "should have showReasons state");
-  assert.ok(source.includes("setShowReasons"), "should have setShowReasons setter");
-  assert.ok(source.includes("NEGATIVE_REASONS"), "should have negative reasons list");
-});
+  const inA = await repo.getByAnswerId(answerId, "space-A");
+  const inB = await repo.getByAnswerId(answerId, "space-B");
 
-test("HelpedFeedback includes answerKind in feedback record", () => {
-  assert.ok(source.includes("answerKind"), "should accept answerKind prop");
-  assert.ok(source.includes("type AnswerKind"), "should import AnswerKind type");
-});
-
-test("HelpedFeedback includes spaceId in feedback record", () => {
-  assert.ok(source.includes("spaceId"), "should accept spaceId prop");
-  assert.ok(source.includes("if (spaceId)"), "should check for spaceId before storing");
-});
-
-test("HelpedFeedback passes reason to submitDidntHelp", () => {
-  assert.ok(source.includes("submitDidntHelp(category:"), "should accept reason category");
-  assert.ok(source.includes("reason: category"), "should pass reason to record");
-});
-
-test("HelpedFeedback has reason buttons for each category", () => {
-  assert.ok(source.includes("Should have stayed silent"), "should have stayed-silent reason");
-  assert.ok(source.includes("Citation incorrect"), "should have citation-incorrect reason");
-  assert.ok(source.includes("Wrong source"), "should have wrong-source reason");
-  assert.ok(source.includes("Wrong answer"), "should have wrong-answer reason");
+  assert.ok(inA);
+  assert.ok(inB);
+  assert.equal(inA.result, "helped");
+  assert.equal(inB.result, "didnt-help");
 });

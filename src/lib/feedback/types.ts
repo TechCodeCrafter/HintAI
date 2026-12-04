@@ -32,3 +32,23 @@ export function newFeedbackRecord(input: {
     timestamp: Date.now(),
   };
 }
+
+/**
+ * Derive AnswerKind from card properties.
+ * - "silent": card didn't answer (silence is set or say is null)
+ * - "reasoned": model explanation (explained mode)
+ * - "cited": answer backed by citations (default for docs mode)
+ */
+export function answerKindFromCard(card: {
+  say: string | null;
+  silence?: unknown;
+  answerMode?: "docs" | "synthesized" | "explained" | "generated";
+}): AnswerKind {
+  if (card.silence || card.say === null) {
+    return "silent";
+  }
+  if (card.answerMode === "explained") {
+    return "reasoned";
+  }
+  return "cited";
+}

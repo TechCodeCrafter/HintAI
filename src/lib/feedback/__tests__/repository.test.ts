@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createMemoryFeedbackRepository } from "../repository.ts";
+import { createMemoryFeedbackRepository, setFeedbackRepository } from "../repository.ts";
 import { newFeedbackRecord } from "../types.ts";
 
 test("FeedbackRepository stores and retrieves feedback by id", async () => {
@@ -23,7 +23,7 @@ test("FeedbackRepository stores and retrieves feedback by id", async () => {
   assert.equal(retrieved.result, "helped");
 });
 
-test("FeedbackRepository retrieves feedback by answerId", async () => {
+test("FeedbackRepository retrieves feedback by answerId within space", async () => {
   const repo = createMemoryFeedbackRepository();
   const record = newFeedbackRecord({
     spaceId: "space-1",
@@ -34,7 +34,7 @@ test("FeedbackRepository retrieves feedback by answerId", async () => {
   });
 
   await repo.put(record);
-  const retrieved = await repo.getByAnswerId("answer-123");
+  const retrieved = await repo.getByAnswerId("answer-123", "space-1");
 
   assert.ok(retrieved);
   assert.equal(retrieved.answerId, "answer-123");
@@ -142,9 +142,83 @@ test("FeedbackRecord stores reason when didnt-help", async () => {
   await repo.put(withReason);
   await repo.put(withoutReason);
 
-  const r1 = await repo.getByAnswerId("a1");
-  const r2 = await repo.getByAnswerId("a2");
+  const r1 = await repo.getByAnswerId("a1", "space-1");
+  const r2 = await repo.getByAnswerId("a2", "space-1");
 
   assert.equal(r1?.reason, "citation-incorrect");
   assert.equal(r2?.reason, undefined);
+});
+
+test("FeedbackRepository upserts by answerId - re-rate replaces old record", async () => {
+  const repo = createMemoryFeedbackRepository();
+  
+  // First rating
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "answer-123",
+    answerKind: "cited",
+    result: "helped",
+  }));
+  
+  let list = await repo.listForSpace("space-1");
+  assert.equal(list.length, 1);
+  assert.equal(list[0].result, "helped");
+
+  // Re-rate the same answer - should replace, not duplicate
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "answer-123",
+    answerKind: "cited",
+    result: "didnt-help",
+    reason: "wrong-answer",
+  }));
+
+  list = await repo.listForSpace("space-1");
+  assert.equal(list.length, 1, "should have only one record after re-rate");
+  assert.equal(list[0].result, "didnt-help");
+  assert.equal(list[0].reason, "wrong-answer");
+});
+
+test("FeedbackRepository upsert is scoped to space", async () => {
+  const repo = createMemoryFeedbackRepository();
+  
+  // Same answerId in different spaces - both should exist
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "answer-123",
+    answerKind: "cited",
+    result: "helped",
+  }));
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-2",
+    answerId: "answer-123",
+    answerKind: "cited",
+    result: "didnt-help",
+    reason: "wrong-answer",
+  }));
+
+  const space1 = await repo.listForSpace("space-1");
+  const space2 = await repo.listForSpace("space-2");
+
+  assert.equal(space1.length, 1);
+  assert.equal(space2.length, 1);
+  assert.equal(space1[0].result, "helped");
+  assert.equal(space2[0].result, "didnt-help");
+});
+
+test("getByAnswerId returns null for wrong space", async () => {
+  const repo = createMemoryFeedbackRepository();
+  
+  await repo.put(newFeedbackRecord({
+    spaceId: "space-1",
+    answerId: "answer-123",
+    answerKind: "cited",
+    result: "helped",
+  }));
+
+  const found = await repo.getByAnswerId("answer-123", "space-1");
+  const notFound = await repo.getByAnswerId("answer-123", "space-2");
+
+  assert.ok(found);
+  assert.equal(notFound, null);
 });
