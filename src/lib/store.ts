@@ -347,6 +347,7 @@ type MeetHintState = {
   extractRemaining: number;
   upgradeFeature: string | null;
   auditOpen: boolean;
+  standupDialogOpen: boolean;
   sharingCall: boolean;
   searching: boolean;
   refining: boolean;
@@ -407,6 +408,7 @@ type MeetHintState = {
   setSelectedModelId: (id: string) => void;
   requestUpgrade: (feature: string) => void;
   clearUpgrade: () => void;
+  setStandupDialogOpen: (value: boolean) => void;
   setSharingCall: (value: boolean) => void;
   setTypedQuery: (q: string) => void;
   setHeardQuestion: (q: string | null) => void;
@@ -826,6 +828,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   extractRemaining: EXTRACT_DAILY_LIMIT,
   upgradeFeature: null,
   auditOpen: false,
+  standupDialogOpen: false,
   sharingCall: false,
   searching: false,
   refining: false,
@@ -922,6 +925,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   setSelectedModelId: (id) => set({ selectedModelId: writeSelectedModelId(id) }),
   requestUpgrade: (feature) => set({ upgradeFeature: feature }),
   clearUpgrade: () => set({ upgradeFeature: null }),
+  setStandupDialogOpen: (value) => set({ standupDialogOpen: value }),
   setSharingCall: (value) => set({ sharingCall: value }),
   setTypedQuery: (q) => set({ typedQuery: q }),
   setHeardQuestion: (q) => set({ heardQuestion: q }),
@@ -1979,6 +1983,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       selectedClaimId: null,
       claimReport: null,
       auditOpen: false,
+      standupDialogOpen: false,
       utterances: [],
       sharingCall: false,
       extractRemaining: EXTRACT_DAILY_LIMIT,

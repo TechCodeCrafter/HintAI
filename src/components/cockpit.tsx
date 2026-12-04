@@ -29,6 +29,8 @@ import {
 import { ActivityLogDialog } from "@/components/activity-log-dialog";
 import { useActivityLogSync } from "@/lib/activity-log/use-activity-log-sync";
 import { AnswerFeedback } from "@/components/answer-feedback";
+import { StandupButton } from "@/components/standup-button";
+import { CockpitStandupDialog } from "@/components/cockpit-standup-dialog";
 import { SearchDetailsPanel, SearchDetailsToggle } from "@/components/search-details";
 import { SilenceReason } from "@/components/silence-reason";
 import { ApiKeySettings } from "@/components/api-key-settings";
@@ -771,6 +773,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
         feature={upgradeFeature}
         onClose={clearUpgrade}
       />
+      <CockpitStandupDialog />
       <ActivityLogDialog
         open={activityLogOpen}
         onClose={() => setActivityLogOpen(false)}
@@ -1143,6 +1146,7 @@ function UtilityLinks({
           {playing ? <Square className="size-4" /> : <Play className="size-4" />}
         </button>
       ) : null}
+      <StandupButton className="cockpit-icon" iconOnly />
       <AuthChrome />
       <ThemeToggle className="cockpit-icon border-transparent" />
     </>
@@ -1289,6 +1293,7 @@ function UtilityMenu({
             <KeyRound className="size-3.5 shrink-0" />
             API keys
           </button>
+          <StandupButton className="context-option" />
           <div className="flex items-center justify-between gap-2 px-3 py-2">
             <span className="text-xs text-muted">Theme</span>
             <ThemeToggle className="size-11 rounded-sm" />

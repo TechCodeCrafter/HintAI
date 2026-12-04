@@ -8,6 +8,7 @@ import {
   mergeActivityLogIntoFiles,
   filterOutActivityLogChunks,
   dayLogContent,
+  extractEntriesFromPackFiles,
   ACTIVITY_LOG_LABEL,
   ACTIVITY_LOG_PREFIX,
 } from "../index-bridge.ts";
@@ -511,4 +512,61 @@ test("citation to earlier entry never silently points at different text", () => 
   assert.ok(entry2ChunkAfter);
   assert.equal(entry2ChunkAfter.startLine, entry2ChunkBefore.startLine, "line number stable");
   assert.equal(entry2ChunkAfter.text, entry2ChunkBefore.text, "text unchanged");
+});
+
+test("extractEntriesFromPackFiles parses activity log files", () => {
+  const now = Date.now();
+  const entry = newActivityLogEntry("Test note content");
+  entry.createdAt = now;
+  const files = entriesToPackFiles([entry]);
+
+  const extracted = extractEntriesFromPackFiles(files);
+
+  assert.equal(extracted.length, 1);
+  assert.equal(extracted[0].content, "Test note content");
+  assert.ok(Math.abs(extracted[0].createdAt - now) < 60000, "timestamp within 1 minute");
+});
+
+test("extractEntriesFromPackFiles ignores non-activity-log files", () => {
+  const files = [
+    { path: "src/index.ts", content: "// code" },
+    { path: "README.md", content: "# Project" },
+  ];
+
+  const extracted = extractEntriesFromPackFiles(files);
+  assert.equal(extracted.length, 0);
+});
+
+test("extractEntriesFromPackFiles handles multiple entries per day", () => {
+  const now = Date.now();
+  const entries = [
+    { ...newActivityLogEntry("First note"), createdAt: now - 3600000 },
+    { ...newActivityLogEntry("Second note"), createdAt: now },
+  ];
+  const files = entriesToPackFiles(entries);
+
+  const extracted = extractEntriesFromPackFiles(files);
+
+  assert.equal(extracted.length, 2);
+  const contents = extracted.map((e) => e.content).sort();
+  assert.deepEqual(contents, ["First note", "Second note"]);
+});
+
+test("extractEntriesFromPackFiles returns empty for empty files", () => {
+  const extracted = extractEntriesFromPackFiles([]);
+  assert.deepEqual(extracted, []);
+});
+
+test("extractEntriesFromPackFiles sorts by most recent first", () => {
+  const now = Date.now();
+  const entries = [
+    { ...newActivityLogEntry("Old"), createdAt: now - 3600000 },
+    { ...newActivityLogEntry("New"), createdAt: now },
+  ];
+  const files = entriesToPackFiles(entries);
+
+  const extracted = extractEntriesFromPackFiles(files);
+
+  assert.equal(extracted[0].content, "New");
+  assert.equal(extracted[1].content, "Old");
 });
