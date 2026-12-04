@@ -3,26 +3,36 @@
  *
  * Since the File System Access API doesn't have native file change events,
  * this uses polling to detect changes. When changes are detected in watched
- * file types (.py, .ts, .tsx, .js, .md), it triggers a re-index after a
- * debounce period.
+ * file types, it triggers a re-index after a debounce period.
  *
  * The watcher:
  * - Polls recursively, respecting the same skip rules as folder loading
+ * - Uses lastModified/size for cheap change detection (no file content reads)
  * - Debounces changes by 2 seconds to batch rapid saves
- * - Ignores node_modules, dist, and dot-folders
+ * - Has an in-flight guard to prevent overlapping polls
+ * - Uses MATERIAL_EXTENSIONS from the loader, not a separate list
  * - Logs each trigger locally for debugging
+ *
+ * Safety:
+ * - Caps at 10,000 files to prevent runaway scans
+ * - Caps at 500MB total to avoid memory issues
+ * - Does NOT swap the pack while Listen is armed (caller must check)
  */
 
+import { MATERIAL_EXTENSIONS } from "../material-upload.ts";
 import { shouldSkipDirectory, type DirectoryLike } from "../repo/folder.ts";
 
 const POLL_INTERVAL_MS = 3000;
 const DEBOUNCE_MS = 2000;
-const WATCHED_EXTENSIONS = new Set([".py", ".ts", ".tsx", ".js", ".jsx", ".md", ".mdx"]);
+const MAX_FILES = 10_000;
+const MAX_TOTAL_BYTES = 500_000_000;
+
+const WATCHED_EXTENSIONS = new Set(MATERIAL_EXTENSIONS);
 
 export type WatcherLog = {
   timestamp: number;
   paths: string[];
-  action: "detected" | "reindexed" | "error";
+  action: "detected" | "reindexed" | "error" | "skipped";
   message?: string;
 };
 
@@ -32,6 +42,8 @@ export type FileWatcherState = {
   lastCheck: number | null;
   changesDetected: number;
   logs: WatcherLog[];
+  /** Watcher is paused because Listen is armed */
+  pausedForListen: boolean;
 };
 
 export type FileSnapshot = {
@@ -45,6 +57,8 @@ export type WatcherCallbacks = {
   onReindexTriggered: (paths: string[]) => void;
   onError?: (error: Error) => void;
   onLog?: (log: WatcherLog) => void;
+  /** Called before swapping pack. Return false to defer the swap (e.g. Listen is armed). */
+  canSwapPack?: () => boolean;
 };
 
 type DirectoryHandle = DirectoryLike & {
@@ -55,7 +69,9 @@ type DirectoryHandle = DirectoryLike & {
 };
 
 function shouldWatchFile(path: string): boolean {
-  const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
+  const dot = path.lastIndexOf(".");
+  if (dot < 0) return false;
+  const ext = path.slice(dot + 1).toLowerCase();
   return WATCHED_EXTENSIONS.has(ext);
 }
 
@@ -75,48 +91,68 @@ type FileEntry = {
   getFile: () => Promise<File>;
 };
 
-async function* walkDirectory(
+export type ScanResult = {
+  snapshots: Map<string, FileSnapshot>;
+  capped: boolean;
+  totalBytes: number;
+  fileCount: number;
+};
+
+async function scanDirectory(
   handle: DirectoryHandle,
-  prefix = "",
-): AsyncGenerator<{ path: string; file: File }> {
-  if (!handle.entries && !handle.values) return;
+  limits = { maxFiles: MAX_FILES, maxBytes: MAX_TOTAL_BYTES },
+): Promise<ScanResult> {
+  const snapshots = new Map<string, FileSnapshot>();
+  let totalBytes = 0;
+  let capped = false;
 
-  const iterator = handle.entries?.() ?? handle.values?.();
-  if (!iterator) return;
+  async function walk(dir: DirectoryHandle, prefix = ""): Promise<void> {
+    if (capped) return;
 
-  for await (const item of iterator) {
-    const [name, entry] = Array.isArray(item)
-      ? (item as [string, DirectoryHandle | FileEntry])
-      : [item.name, item as DirectoryHandle | FileEntry];
-    const path = prefix ? `${prefix}/${name}` : name;
+    const iterator = dir.entries?.() ?? dir.values?.();
+    if (!iterator) return;
 
-    if (shouldSkipPath(path)) continue;
+    for await (const item of iterator) {
+      if (capped) return;
 
-    if ("values" in entry && typeof entry.values === "function") {
-      yield* walkDirectory(entry as DirectoryHandle, path);
-    } else if ("getFile" in entry && typeof entry.getFile === "function") {
-      if (shouldWatchFile(path)) {
+      const [name, entry] = Array.isArray(item)
+        ? (item as [string, DirectoryHandle | FileEntry])
+        : [item.name, item as DirectoryHandle | FileEntry];
+      const path = prefix ? `${prefix}/${name}` : name;
+
+      if (shouldSkipPath(path)) continue;
+
+      if ("values" in entry && typeof entry.values === "function") {
+        await walk(entry as DirectoryHandle, path);
+      } else if ("getFile" in entry && typeof entry.getFile === "function") {
+        if (!shouldWatchFile(path)) continue;
+
+        if (snapshots.size >= limits.maxFiles) {
+          capped = true;
+          return;
+        }
+
         try {
           const file = await entry.getFile();
-          yield { path, file };
+          if (totalBytes + file.size > limits.maxBytes) {
+            capped = true;
+            return;
+          }
+          totalBytes += file.size;
+          snapshots.set(path, {
+            path,
+            lastModified: file.lastModified,
+            size: file.size,
+          });
         } catch {
-          // File may have been deleted
+          // File may have been deleted between listing and reading
         }
       }
     }
   }
-}
 
-async function scanDirectory(handle: DirectoryHandle): Promise<Map<string, FileSnapshot>> {
-  const snapshots = new Map<string, FileSnapshot>();
-  for await (const { path, file } of walkDirectory(handle)) {
-    snapshots.set(path, {
-      path,
-      lastModified: file.lastModified,
-      size: file.size,
-    });
-  }
-  return snapshots;
+  await walk(handle);
+  return { snapshots, capped, totalBytes, fileCount: snapshots.size };
 }
 
 function detectChanges(
@@ -152,6 +188,9 @@ export class FileWatcher {
   private callbacks: WatcherCallbacks | null = null;
   private logs: WatcherLog[] = [];
   private lastCheck: number | null = null;
+  private pollInFlight = false;
+  private pausedForListen = false;
+  private deferredChanges: string[] = [];
 
   get state(): FileWatcherState {
     return {
@@ -160,6 +199,7 @@ export class FileWatcher {
       lastCheck: this.lastCheck,
       changesDetected: this.pendingChanges.size,
       logs: [...this.logs],
+      pausedForListen: this.pausedForListen,
     };
   }
 
@@ -172,6 +212,8 @@ export class FileWatcher {
       const prefix = `[file-watcher] ${new Date(log.timestamp).toISOString()}`;
       if (log.action === "error") {
         console.warn(prefix, log.message);
+      } else if (log.action === "skipped") {
+        console.log(prefix, "skipped:", log.message);
       } else {
         console.log(prefix, log.action, log.paths.length > 0 ? log.paths : log.message);
       }
@@ -184,14 +226,20 @@ export class FileWatcher {
     this.callbacks = callbacks;
     this.logs = [];
     this.pendingChanges.clear();
+    this.deferredChanges = [];
+    this.pausedForListen = false;
 
     try {
-      this.snapshot = await scanDirectory(this.handle);
+      const result = await scanDirectory(this.handle);
+      this.snapshot = result.snapshots;
       this.lastCheck = Date.now();
+      const notice = result.capped
+        ? `Started watching ${result.fileCount} files (capped at limit)`
+        : `Started watching ${result.fileCount} files`;
       this.log({
         action: "detected",
         paths: [],
-        message: `Started watching ${this.snapshot.size} files`,
+        message: notice,
       });
     } catch (error) {
       this.log({
@@ -203,7 +251,7 @@ export class FileWatcher {
       return;
     }
 
-    this.pollTimer = setInterval(() => this.poll(), POLL_INTERVAL_MS);
+    this.pollTimer = setInterval(() => void this.poll(), POLL_INTERVAL_MS);
   }
 
   stop(): void {
@@ -218,16 +266,30 @@ export class FileWatcher {
     this.handle = null;
     this.snapshot.clear();
     this.pendingChanges.clear();
+    this.deferredChanges = [];
     this.callbacks = null;
+    this.pollInFlight = false;
+    this.pausedForListen = false;
   }
 
   private async poll(): Promise<void> {
     if (!this.handle) return;
 
+    // In-flight guard: don't start a new poll if the previous one is still running
+    if (this.pollInFlight) {
+      this.log({
+        action: "skipped",
+        paths: [],
+        message: "Previous poll still in flight",
+      });
+      return;
+    }
+
+    this.pollInFlight = true;
     try {
-      const current = await scanDirectory(this.handle);
+      const result = await scanDirectory(this.handle);
       this.lastCheck = Date.now();
-      const changed = detectChanges(this.snapshot, current);
+      const changed = detectChanges(this.snapshot, result.snapshots);
 
       if (changed.length > 0) {
         for (const path of changed) {
@@ -238,7 +300,7 @@ export class FileWatcher {
         this.scheduleReindex();
       }
 
-      this.snapshot = current;
+      this.snapshot = result.snapshots;
     } catch (error) {
       this.log({
         action: "error",
@@ -246,6 +308,8 @@ export class FileWatcher {
         message: `Poll failed: ${error instanceof Error ? error.message : String(error)}`,
       });
       this.callbacks?.onError?.(error instanceof Error ? error : new Error(String(error)));
+    } finally {
+      this.pollInFlight = false;
     }
   }
 
@@ -260,20 +324,56 @@ export class FileWatcher {
     const paths = [...this.pendingChanges];
     this.pendingChanges.clear();
 
-    if (paths.length > 0) {
+    if (paths.length === 0) return;
+
+    // Check if we can swap the pack (e.g., Listen not armed)
+    const canSwap = this.callbacks?.canSwapPack?.() ?? true;
+    if (!canSwap) {
+      this.pausedForListen = true;
+      this.deferredChanges.push(...paths);
       this.log({
-        action: "reindexed",
+        action: "skipped",
         paths,
-        message: `Triggering re-index for ${paths.length} changed file(s)`,
+        message: `Deferring re-index for ${paths.length} file(s) while Listen is armed`,
       });
-      this.callbacks?.onReindexTriggered(paths);
+      return;
     }
+
+    this.pausedForListen = false;
+    this.log({
+      action: "reindexed",
+      paths,
+      message: `Triggering re-index for ${paths.length} changed file(s)`,
+    });
+    this.callbacks?.onReindexTriggered(paths);
+  }
+
+  /**
+   * Resume deferred changes after Listen is disarmed.
+   * Call this when armed state changes from true to false.
+   */
+  resumeDeferred(): void {
+    if (this.deferredChanges.length === 0) return;
+    const paths = [...this.deferredChanges];
+    this.deferredChanges = [];
+    this.pausedForListen = false;
+    this.log({
+      action: "reindexed",
+      paths,
+      message: `Resuming deferred re-index for ${paths.length} file(s)`,
+    });
+    this.callbacks?.onReindexTriggered(paths);
   }
 
   forceCheck(): void {
-    if (this.handle) {
+    if (this.handle && !this.pollInFlight) {
       void this.poll();
     }
+  }
+
+  /** Get the directory handle for re-scanning */
+  getHandle(): DirectoryLike | null {
+    return this.handle;
   }
 }
 
@@ -285,3 +385,6 @@ export function getFileWatcher(): FileWatcher {
   }
   return globalWatcher;
 }
+
+/** Re-export for use in re-indexing */
+export { scanDirectory, detectChanges };
