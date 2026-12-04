@@ -1,7 +1,7 @@
 import { authEnabled } from "@/lib/auth/client";
 import { anonymousTierError, anonymousTierReady } from "@/lib/auth/anonymous-tier";
 
-const showDevBanner = import.meta.env.DEV || import.meta.env.VITE_E2E === "true";
+const showDevBanner = import.meta.env?.DEV || import.meta.env?.VITE_E2E === "true";
 
 /**
  * Loud failure when auth is on but the anonymous workspace tier did not initialize.

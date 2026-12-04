@@ -850,17 +850,18 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   },
   setWatcherEnabled: (enabled) => set({ watcherEnabled: enabled }),
   refreshChangedFiles: (() => {
+    type RefreshResult = { abortedPaths?: string[]; reason?: "not-ready" | "armed" };
     // Mutex to serialize overlapping refresh calls
-    let refreshMutex: Promise<{ abortedPaths?: string[] }> = Promise.resolve({});
+    let refreshMutex: Promise<RefreshResult> = Promise.resolve({});
 
     return async (
       handle: import("@/lib/repo/folder").DirectoryLike,
       changedPaths: string[],
       boundSpaceId?: string | null,
-    ): Promise<{ abortedPaths?: string[] }> => {
+    ): Promise<RefreshResult> => {
       // Queue behind any in-flight refresh
       const previousRefresh = refreshMutex;
-      let resolveThis: (result: { abortedPaths?: string[] }) => void;
+      let resolveThis: (result: RefreshResult) => void;
       refreshMutex = new Promise((resolve) => {
         resolveThis = resolve;
       });
@@ -879,12 +880,12 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       handle: import("@/lib/repo/folder").DirectoryLike,
       changedPaths: string[],
       boundSpaceId?: string | null,
-    ): Promise<{ abortedPaths?: string[] }> {
+    ): Promise<RefreshResult> {
       const state = get();
       // Abort if no active space or not ready - return paths for deferral
       if (!state.activeSpaceId || state.contextStatus !== "ready") {
         console.log(`[file-watcher] Aborting: context not ready`);
-        return { abortedPaths: changedPaths, reason: "not-ready" } as { abortedPaths?: string[]; reason?: string };
+        return { abortedPaths: changedPaths, reason: "not-ready" as const };
       }
       if (boundSpaceId && state.activeSpaceId !== boundSpaceId) {
         console.log(`[file-watcher] Ignoring changes: active space differs from watcher space`);
@@ -917,10 +918,11 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
             if (shouldSkipDirectory(path)) continue;
             await readFile(entry as typeof dir, path);
           } else if (entry.kind === "file" && entry.getFile && pathSet.has(path)) {
-            deletedPaths.delete(path); // File exists
-
             try {
               const file = await entry.getFile();
+              // File exists - remove from deleted set
+              deletedPaths.delete(path);
+
               // Use the shared per-file loader (handles office, csv, ipynb, text, skip rules)
               const result = await parseFileContent(path, file);
 
@@ -931,12 +933,13 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
                 skippedPaths.push(path);
               }
             } catch (error) {
-              // NotFoundError or other read error - treat as deleted
+              // NotFoundError or other read error - treat as deleted (keep in deletedPaths)
               if (error instanceof DOMException && error.name === "NotFoundError") {
-                // Keep in deletedPaths
+                // Keep in deletedPaths (already there by default)
               } else {
                 console.warn(`[file-watcher] Failed to read ${path}:`, error);
-                deletedPaths.delete(path); // Don't delete on other errors
+                // Don't delete on other errors - remove from deletedPaths to avoid accidental deletion
+                deletedPaths.delete(path);
               }
             }
           }
@@ -950,32 +953,36 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         return { abortedPaths: changedPaths };
       }
 
-      // === CRITICAL: Re-read state after async operations ===
+      // === Re-read state after async file read ===
       // Space may have switched, context may have changed, folder may have reloaded
       const currentState = get();
 
-      // Abort if context not ready after read
+      // Abort if context not ready after read (requeue for retry)
       if (currentState.contextStatus !== "ready") {
         console.log(`[file-watcher] Aborting: context not ready after read`);
-        return { abortedPaths: changedPaths, reason: "not-ready" } as { abortedPaths?: string[]; reason?: string };
+        return { abortedPaths: changedPaths, reason: "not-ready" as const };
       }
 
-      // Abort if space switched after read
+      // Abort if space switched after read (drop paths - wrong space)
       if (boundSpaceId && currentState.activeSpaceId !== boundSpaceId) {
-        console.log(`[file-watcher] Aborting: space switched during read`);
-        return { abortedPaths: changedPaths };
+        console.log(`[file-watcher] Aborting: space switched during read (dropping paths)`);
+        return {};
       }
 
-      // Abort if armed after read
+      // Abort if folder reloaded after read (drop paths - stale handle)
+      if (currentState.watcherHandle !== handle) {
+        console.log(`[file-watcher] Aborting: folder reloaded during read (dropping paths)`);
+        return {};
+      }
+
+      // Abort if armed after read (requeue for retry)
       if (currentState.armed) {
         console.log(`[file-watcher] Aborting: Listen armed after read`);
         return { abortedPaths: changedPaths };
       }
 
       // Use CURRENT pack/chunks, not stale pre-read copies
-      const currentPack = currentState.pack;
-      const currentChunks = currentState.chunks;
-      const existingPathsInPack = new Set(currentPack.files.map((f) => f.path));
+      const existingPathsInPack = new Set(currentState.pack.files.map((f) => f.path));
 
       // Paths that were in the pack but are now skipped must be removed
       const nowSkippedButWasInPack = skippedPaths.filter((p) => existingPathsInPack.has(p));
@@ -991,22 +998,37 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         return {};
       }
 
-      // Final checks before set()
+      // Pre-import the chunking module BEFORE final checks (no async between final check and set)
+      const { buildChunks, packVocabulary } = await import("@/lib/search/retrieve");
+
+      // === FINAL CHECKS before set() - NO async after this point ===
       const finalState = get();
+
+      // Abort if context not ready (requeue for retry)
       if (finalState.contextStatus !== "ready") {
         console.log(`[file-watcher] Aborting: context not ready before set`);
-        return { abortedPaths: changedPaths, reason: "not-ready" } as { abortedPaths?: string[]; reason?: string };
+        return { abortedPaths: changedPaths, reason: "not-ready" as const };
       }
+
+      // Abort if space switched (drop paths - wrong space)
       if (boundSpaceId && finalState.activeSpaceId !== boundSpaceId) {
-        console.log(`[file-watcher] Aborting: space switched before set`);
-        return { abortedPaths: changedPaths };
+        console.log(`[file-watcher] Aborting: space switched before set (dropping paths)`);
+        return {};
       }
+
+      // Abort if folder reloaded (drop paths - stale handle)
+      if (finalState.watcherHandle !== handle) {
+        console.log(`[file-watcher] Aborting: folder reloaded before set (dropping paths)`);
+        return {};
+      }
+
+      // Abort if armed (requeue for retry)
       if (finalState.armed) {
         console.log(`[file-watcher] Aborting: Listen armed before set`);
         return { abortedPaths: changedPaths };
       }
 
-      // Build updated pack from CURRENT state
+      // Build updated pack from CURRENT state (synchronous from here)
       const updatedPack = { ...finalState.pack };
       const changedPathsSet = new Set<string>();
 
@@ -1036,9 +1058,6 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         }
       }
 
-      // Rebuild chunks only for changed paths
-      const { buildChunks, packVocabulary } = await import("@/lib/search/retrieve");
-
       // Keep unchanged chunks from CURRENT state, rebuild only changed ones
       const unchangedChunks = finalState.chunks.filter((chunk) => !changedPathsSet.has(chunk.path));
       const changedFilesForChunks = updatedPack.files.filter((f) => changedPathsSet.has(f.path));
@@ -1048,7 +1067,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       const newChunks = [...unchangedChunks, ...newChunksForChanged];
       const newVocab = packVocabulary(newChunks);
 
-      // Update state
+      // Update state (synchronous)
       set({
         pack: updatedPack,
         chunks: newChunks,

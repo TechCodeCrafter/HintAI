@@ -34,9 +34,7 @@ function createMockDirectoryWithDeletes(
             kind: "file" as const,
             name: file.name,
             getFile: async () => {
-              const error = new Error("File not found") as Error & { name: string };
-              error.name = "NotFoundError";
-              throw error;
+              throw new DOMException("File not found", "NotFoundError");
             },
           };
         } else {
@@ -103,6 +101,11 @@ afterEach(() => {
 });
 
 test("refreshChangedFiles detects and removes deleted files", async () => {
+  const handle = createMockDirectoryWithDeletes([
+    { name: "a.ts", content: "const a = 1;" },
+    { name: "b.ts", content: "", deleted: true },
+  ]);
+
   useMeetHint.setState({
     activeSpaceId: "test-space",
     contextStatus: "ready",
@@ -115,12 +118,8 @@ test("refreshChangedFiles detects and removes deleted files", async () => {
       makeChunk("b.ts", "const b = 2;"),
     ],
     watcherSpaceId: "test-space",
+    watcherHandle: handle,
   });
-
-  const handle = createMockDirectoryWithDeletes([
-    { name: "a.ts", content: "const a = 1;" },
-    { name: "b.ts", content: "", deleted: true },
-  ]);
 
   const { refreshChangedFiles } = useMeetHint.getState();
   await refreshChangedFiles(handle, ["b.ts"]);
@@ -137,20 +136,21 @@ test("refreshChangedFiles detects and removes deleted files", async () => {
 });
 
 test("refreshChangedFiles skips .env and secret files", async () => {
+  const handle = createMockDirectory([
+    { name: "app.ts", content: "const app = 1;" },
+    { name: ".env", content: "SECRET=value" },
+    { name: ".env.local", content: "LOCAL_SECRET=value" },
+    { name: "new.ts", content: "const newFile = 1;" },
+  ]);
+
   useMeetHint.setState({
     activeSpaceId: "test-space",
     contextStatus: "ready",
     pack: makePack([makeRepoFile("app.ts", "const app = 1;")]),
     chunks: [],
     watcherSpaceId: "test-space",
+    watcherHandle: handle,
   });
-
-  const handle = createMockDirectory([
-    { name: "app.ts", content: "const app = 1;" },
-    { name: ".env", content: "SECRET=foo" },
-    { name: ".env.local", content: "LOCAL_SECRET=bar" },
-    { name: "new.ts", content: "const newFile = 1;" },
-  ]);
 
   const { refreshChangedFiles } = useMeetHint.getState();
   await refreshChangedFiles(handle, [".env", ".env.local", "new.ts"]);
@@ -169,20 +169,21 @@ test("refreshChangedFiles skips .env and secret files", async () => {
 });
 
 test("refreshChangedFiles uses correct language detection", async () => {
-  useMeetHint.setState({
-    activeSpaceId: "test-space",
-    contextStatus: "ready",
-    pack: makePack([]),
-    chunks: [],
-    watcherSpaceId: "test-space",
-  });
-
   const handle = createMockDirectory([
     { name: "app.tsx", content: "export default App;" },
     { name: "docs.md", content: "# Docs" },
     { name: "config.json", content: '{"key": "value"}' },
     { name: "script.py", content: "print('hello')" },
   ]);
+
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([]),
+    chunks: [],
+    watcherSpaceId: "test-space",
+    watcherHandle: handle,
+  });
 
   const { refreshChangedFiles } = useMeetHint.getState();
   await refreshChangedFiles(handle, ["app.tsx", "docs.md", "config.json", "script.py"]);
@@ -203,17 +204,18 @@ test("refreshChangedFiles uses correct language detection", async () => {
 });
 
 test("refreshChangedFiles ignores changes from different space", async () => {
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 999;" },
+  ]);
+
   useMeetHint.setState({
     activeSpaceId: "space-1",
     contextStatus: "ready",
     pack: makePack([makeRepoFile("a.ts", "const a = 1;")]),
     chunks: [],
     watcherSpaceId: "space-1",
+    watcherHandle: handle,
   });
-
-  const handle = createMockDirectory([
-    { name: "a.ts", content: "const a = 999;" },
-  ]);
 
   const { refreshChangedFiles } = useMeetHint.getState();
 
@@ -231,6 +233,11 @@ test("refreshChangedFiles ignores changes from different space", async () => {
 });
 
 test("refreshChangedFiles rebuilds only changed chunks", async () => {
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 999;" },
+    { name: "b.ts", content: "const b = 2;" },
+  ]);
+
   useMeetHint.setState({
     activeSpaceId: "test-space",
     contextStatus: "ready",
@@ -243,12 +250,8 @@ test("refreshChangedFiles rebuilds only changed chunks", async () => {
       makeChunk("b.ts", "const b = 2;"),
     ],
     watcherSpaceId: "test-space",
+    watcherHandle: handle,
   });
-
-  const handle = createMockDirectory([
-    { name: "a.ts", content: "const a = 999;" },
-    { name: "b.ts", content: "const b = 2;" },
-  ]);
 
   const { refreshChangedFiles } = useMeetHint.getState();
   await refreshChangedFiles(handle, ["a.ts"]);
@@ -267,19 +270,20 @@ test("refreshChangedFiles rebuilds only changed chunks", async () => {
 });
 
 test("refreshChangedFiles skips empty files", async () => {
+  const handle = createMockDirectory([
+    { name: "empty.ts", content: "" },
+    { name: "whitespace.ts", content: "   \n\t  " },
+    { name: "normal.ts", content: "const x = 1;" },
+  ]);
+
   useMeetHint.setState({
     activeSpaceId: "test-space",
     contextStatus: "ready",
     pack: makePack([]),
     chunks: [],
     watcherSpaceId: "test-space",
+    watcherHandle: handle,
   });
-
-  const handle = createMockDirectory([
-    { name: "empty.ts", content: "" },
-    { name: "whitespace.ts", content: "   \n\t  " },
-    { name: "normal.ts", content: "const x = 1;" },
-  ]);
 
   const { refreshChangedFiles } = useMeetHint.getState();
   await refreshChangedFiles(handle, ["empty.ts", "whitespace.ts", "normal.ts"]);
@@ -298,6 +302,12 @@ test("refreshChangedFiles skips empty files", async () => {
 });
 
 test("refreshChangedFiles removes files that are now skipped (empty/oversized)", async () => {
+  // was-content.ts is now empty
+  const handle = createMockDirectory([
+    { name: "was-content.ts", content: "" },
+    { name: "stays.ts", content: "const y = 2;" },
+  ]);
+
   // File was in pack, but is now empty or oversized
   useMeetHint.setState({
     activeSpaceId: "test-space",
@@ -311,13 +321,8 @@ test("refreshChangedFiles removes files that are now skipped (empty/oversized)",
       makeChunk("stays.ts", "const y = 2;"),
     ],
     watcherSpaceId: "test-space",
+    watcherHandle: handle,
   });
-
-  // was-content.ts is now empty
-  const handle = createMockDirectory([
-    { name: "was-content.ts", content: "" },
-    { name: "stays.ts", content: "const y = 2;" },
-  ]);
 
   const { refreshChangedFiles } = useMeetHint.getState();
   await refreshChangedFiles(handle, ["was-content.ts"]);
@@ -382,17 +387,18 @@ test("refreshChangedFiles returns abortedPaths when armed at start", async () =>
 });
 
 test("refreshChangedFiles returns empty object on success", async () => {
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 1;" },
+  ]);
+
   useMeetHint.setState({
     activeSpaceId: "test-space",
     contextStatus: "ready",
     pack: makePack([]),
     chunks: [],
     watcherSpaceId: "test-space",
+    watcherHandle: handle,
   });
-
-  const handle = createMockDirectory([
-    { name: "a.ts", content: "const a = 1;" },
-  ]);
 
   const { refreshChangedFiles } = useMeetHint.getState();
   const result = await refreshChangedFiles(handle, ["a.ts"]);
@@ -402,18 +408,19 @@ test("refreshChangedFiles returns empty object on success", async () => {
 });
 
 test("refreshChangedFiles handles CSV files correctly", async () => {
+  const csvContent = "name,value\nfoo,1\nbar,2";
+  const handle = createMockDirectory([
+    { name: "data.csv", content: csvContent },
+  ]);
+
   useMeetHint.setState({
     activeSpaceId: "test-space",
     contextStatus: "ready",
     pack: makePack([]),
     chunks: [],
     watcherSpaceId: "test-space",
+    watcherHandle: handle,
   });
-
-  const csvContent = "name,value\nfoo,1\nbar,2";
-  const handle = createMockDirectory([
-    { name: "data.csv", content: csvContent },
-  ]);
 
   const { refreshChangedFiles } = useMeetHint.getState();
   await refreshChangedFiles(handle, ["data.csv"]);
@@ -428,20 +435,21 @@ test("refreshChangedFiles handles CSV files correctly", async () => {
 });
 
 test("refreshChangedFiles handles ipynb (JSON notebook) files", async () => {
-  useMeetHint.setState({
-    activeSpaceId: "test-space",
-    contextStatus: "ready",
-    pack: makePack([]),
-    chunks: [],
-    watcherSpaceId: "test-space",
-  });
-
   const ipynbContent = JSON.stringify({
     cells: [{ cell_type: "code", source: ["print('hello')"] }],
   });
   const handle = createMockDirectory([
     { name: "notebook.ipynb", content: ipynbContent },
   ]);
+
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([]),
+    chunks: [],
+    watcherSpaceId: "test-space",
+    watcherHandle: handle,
+  });
 
   const { refreshChangedFiles } = useMeetHint.getState();
   await refreshChangedFiles(handle, ["notebook.ipynb"]);
@@ -472,6 +480,11 @@ test("refreshChangedFiles returns reason not-ready when context not ready", asyn
 });
 
 test("refreshChangedFiles applies changes to current state, not stale copy", async () => {
+  // Create a handle that will read updated content
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 999;" },
+  ]);
+
   // Start with file a.ts
   useMeetHint.setState({
     activeSpaceId: "test-space",
@@ -479,12 +492,8 @@ test("refreshChangedFiles applies changes to current state, not stale copy", asy
     pack: makePack([makeRepoFile("a.ts", "const a = 1;")]),
     chunks: [makeChunk("a.ts", "const a = 1;")],
     watcherSpaceId: "test-space",
+    watcherHandle: handle,
   });
-
-  // Create a handle that will read updated content
-  const handle = createMockDirectory([
-    { name: "a.ts", content: "const a = 999;" },
-  ]);
 
   // Simulate: while refresh is in progress, another refresh adds b.ts
   const { refreshChangedFiles } = useMeetHint.getState();
@@ -520,6 +529,12 @@ test("refreshChangedFiles applies changes to current state, not stale copy", asy
 });
 
 test("refreshChangedFiles serializes overlapping calls", async () => {
+  // Single handle that returns both updated files
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 2;" },
+    { name: "b.ts", content: "const b = 2;" },
+  ]);
+
   useMeetHint.setState({
     activeSpaceId: "test-space",
     contextStatus: "ready",
@@ -529,42 +544,15 @@ test("refreshChangedFiles serializes overlapping calls", async () => {
     ]),
     chunks: [],
     watcherSpaceId: "test-space",
+    watcherHandle: handle,
   });
-
-  // Create handles that return different content
-  let aCallCount = 0;
-  let bCallCount = 0;
-
-  const handleA: DirectoryLike = {
-    name: "test-dir",
-    async *values() {
-      aCallCount++;
-      yield {
-        kind: "file" as const,
-        name: "a.ts",
-        getFile: async () => new File(["const a = 2;"], "a.ts"),
-      };
-    },
-  };
-
-  const handleB: DirectoryLike = {
-    name: "test-dir",
-    async *values() {
-      bCallCount++;
-      yield {
-        kind: "file" as const,
-        name: "b.ts",
-        getFile: async () => new File(["const b = 2;"], "b.ts"),
-      };
-    },
-  };
 
   const { refreshChangedFiles } = useMeetHint.getState();
 
-  // Start both refreshes concurrently
+  // Start both refreshes concurrently using the same handle
   const [resultA, resultB] = await Promise.all([
-    refreshChangedFiles(handleA, ["a.ts"]),
-    refreshChangedFiles(handleB, ["b.ts"]),
+    refreshChangedFiles(handle, ["a.ts"]),
+    refreshChangedFiles(handle, ["b.ts"]),
   ]);
 
   // Both should succeed (no aborted paths)
@@ -578,4 +566,129 @@ test("refreshChangedFiles serializes overlapping calls", async () => {
   const bFile = state.pack.files.find((f) => f.path === "b.ts");
   assert.ok(aFile?.content.includes("2"), "a.ts should be updated");
   assert.ok(bFile?.content.includes("2"), "b.ts should be updated");
+});
+
+test("space switch mid-read leaves new space's pack untouched", async () => {
+  const handleOld = createMockDirectory([
+    { name: "old.ts", content: "const old = 999;" },
+  ]);
+
+  // Start with space-1 and old pack
+  useMeetHint.setState({
+    activeSpaceId: "space-1",
+    contextStatus: "ready",
+    pack: makePack([makeRepoFile("old.ts", "const old = 1;")]),
+    chunks: [],
+    watcherSpaceId: "space-1",
+    watcherHandle: handleOld,
+  });
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+
+  // Start refresh for space-1
+  const refreshPromise = refreshChangedFiles(handleOld, ["old.ts"], "space-1");
+
+  // Simulate space switch to space-2 with different pack DURING the refresh
+  useMeetHint.setState({
+    activeSpaceId: "space-2",
+    pack: makePack([makeRepoFile("new.ts", "const new = 1;")]),
+    chunks: [makeChunk("new.ts", "const new = 1;")],
+    watcherSpaceId: "space-2",
+    watcherHandle: null, // New space has no watcher yet
+  });
+
+  const result = await refreshPromise;
+
+  // Should have dropped paths (no requeue) since space switched
+  assert.ok(!result.abortedPaths, "space switch should drop paths, not requeue");
+
+  const state = useMeetHint.getState();
+
+  // New space's pack should be UNTOUCHED
+  assert.equal(state.pack.files.length, 1, "new space should have 1 file");
+  assert.equal(state.pack.files[0].path, "new.ts", "should have new.ts, not old.ts");
+  assert.equal(state.pack.files[0].content, "const new = 1;", "new.ts content should be untouched");
+
+  // No chunks from old space
+  const oldChunks = state.chunks.filter((c) => c.path === "old.ts");
+  assert.equal(oldChunks.length, 0, "should have no chunks from old space");
+});
+
+test("folder reload mid-read does not overwrite new folder's pack", async () => {
+  const handleOld = createMockDirectory([
+    { name: "old.ts", content: "const old = 999;" },
+  ]);
+
+  const handleNew = createMockDirectory([
+    { name: "new.ts", content: "const new = 1;" },
+  ]);
+
+  // Start with old folder
+  useMeetHint.setState({
+    activeSpaceId: "test-space",
+    contextStatus: "ready",
+    pack: makePack([makeRepoFile("old.ts", "const old = 1;")]),
+    chunks: [],
+    watcherSpaceId: "test-space",
+    watcherHandle: handleOld,
+  });
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+
+  // Start refresh for old folder
+  const refreshPromise = refreshChangedFiles(handleOld, ["old.ts"], "test-space");
+
+  // Simulate folder reload (new handle, new pack) DURING the refresh
+  useMeetHint.setState({
+    pack: makePack([makeRepoFile("new.ts", "const new = 1;")]),
+    chunks: [makeChunk("new.ts", "const new = 1;")],
+    watcherHandle: handleNew, // Different handle!
+  });
+
+  const result = await refreshPromise;
+
+  // Should have dropped paths (no requeue) since folder reloaded
+  assert.ok(!result.abortedPaths, "folder reload should drop paths, not requeue");
+
+  const state = useMeetHint.getState();
+
+  // New folder's pack should be UNTOUCHED
+  assert.equal(state.pack.files.length, 1, "should have 1 file");
+  assert.equal(state.pack.files[0].path, "new.ts", "should have new.ts, not old.ts");
+  assert.equal(state.pack.files[0].content, "const new = 1;", "new.ts content should be untouched");
+
+  // Chunks should be from new folder
+  const newChunks = state.chunks.filter((c) => c.path === "new.ts");
+  assert.equal(newChunks.length, 1, "should have chunk for new.ts");
+});
+
+test("space switch abort drops paths instead of requeuing", async () => {
+  const handle = createMockDirectory([
+    { name: "a.ts", content: "const a = 999;" },
+  ]);
+
+  useMeetHint.setState({
+    activeSpaceId: "space-1",
+    contextStatus: "ready",
+    pack: makePack([makeRepoFile("a.ts", "const a = 1;")]),
+    chunks: [],
+    watcherSpaceId: "space-1",
+    watcherHandle: handle,
+  });
+
+  const { refreshChangedFiles } = useMeetHint.getState();
+
+  // Start refresh
+  const refreshPromise = refreshChangedFiles(handle, ["a.ts"], "space-1");
+
+  // Switch space
+  useMeetHint.setState({
+    activeSpaceId: "space-2",
+  });
+
+  const result = await refreshPromise;
+
+  // Space switch should return {} (drop paths), not { abortedPaths }
+  assert.ok(!result.abortedPaths, "space switch should drop paths");
+  assert.ok(!result.reason, "should have no reason");
 });
