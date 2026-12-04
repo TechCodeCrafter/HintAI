@@ -447,7 +447,7 @@ type MeetHintState = {
   dismissPackNotice: () => void;
   /**
    * Merges activity log entries into the pack as markdown files under
-   * 'activity-log/YYYY-MM-DD.md' paths. These are searchable and go through
+   * '__meethint_notes__/YYYY-MM-DD.md' paths. These are searchable and go through
    * the same word-level verification as any other source.
    */
   updateActivityLogFiles: (entries: ActivityLogEntry[]) => void;

@@ -29,7 +29,7 @@ export function newActivityLogEntry(
 
 /**
  * Formats a timestamp as local date/time with timezone offset.
- * Example: "2024-03-15 14:30 (UTC-7)"
+ * Example: "2024-03-15 14:30 (UTC+5:30)" or "2024-03-15 14:30 (UTC-7)"
  */
 export function formatTimestamp(timestamp: number): string {
   const date = new Date(timestamp);
@@ -39,9 +39,13 @@ export function formatTimestamp(timestamp: number): string {
   const hours = String(date.getHours()).padStart(2, "0");
   const minutes = String(date.getMinutes()).padStart(2, "0");
   
+  // getTimezoneOffset returns minutes BEHIND UTC (negative for timezones ahead)
   const offsetMinutes = date.getTimezoneOffset();
-  const offsetHours = Math.abs(Math.floor(offsetMinutes / 60));
-  const offsetMins = Math.abs(offsetMinutes % 60);
+  const absOffset = Math.abs(offsetMinutes);
+  const offsetHours = Math.trunc(absOffset / 60);
+  const offsetMins = absOffset % 60;
+  // Positive getTimezoneOffset means behind UTC (e.g., -7 for US Pacific)
+  // Negative getTimezoneOffset means ahead of UTC (e.g., +5:30 for India)
   const offsetSign = offsetMinutes <= 0 ? "+" : "-";
   const offset = offsetMins > 0 
     ? `UTC${offsetSign}${offsetHours}:${String(offsetMins).padStart(2, "0")}`

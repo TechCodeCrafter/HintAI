@@ -6,14 +6,33 @@ import { useEffect, useRef } from "react";
 import { useMeetHint } from "@/lib/store";
 import { getActivityLogRepository } from "./repository";
 
+/** Monotonic token to detect stale loads. */
+let loadEpoch = 0;
+
 /**
  * Loads activity log entries for the given space and updates the pack.
  * Called on initial load, space switch, and pack reset.
+ * Uses an epoch token to prevent stale loads from merging into the wrong space.
  */
-async function loadActivityLogForSpace(spaceId: string | null): Promise<void> {
+export async function loadActivityLogForSpace(
+  spaceId: string | null,
+  requestEpoch?: number,
+): Promise<void> {
   try {
     const repo = getActivityLogRepository();
     const entries = spaceId ? await repo.listForSpace(spaceId) : [];
+    
+    // After the await, check if the space changed (stale load)
+    const currentSpaceId = useMeetHint.getState().activeSpaceId;
+    if (requestEpoch !== undefined && requestEpoch !== loadEpoch) {
+      // A newer load was started; discard this one
+      return;
+    }
+    if (currentSpaceId !== spaceId) {
+      // Space changed during the load; don't merge wrong entries
+      return;
+    }
+    
     useMeetHint.getState().updateActivityLogFiles(entries);
   } catch {
     // Repository not available (e.g., no bound account)
@@ -46,7 +65,8 @@ export function useActivityLogSync(): void {
     // Load on space change, pack change (reset), or initial mount
     if (spaceChanged || packChanged || prev.packId === "") {
       prevRef.current = { spaceId: activeSpaceId, packId };
-      void loadActivityLogForSpace(activeSpaceId);
+      const epoch = ++loadEpoch;
+      void loadActivityLogForSpace(activeSpaceId, epoch);
     }
   }, [activeSpaceId, contextStatus, packId]);
 }
