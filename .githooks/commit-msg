@@ -3,5 +3,30 @@
 # attribution trailer no matter which stage added it.
 #
 # Enabled with: git config core.hooksPath .githooks
+# GUI Git (Cursor/VS Code) often has a PATH without nvm/Homebrew, so `node` is missing.
 set -eu
-exec node "$(git rev-parse --show-toplevel)/scripts/strip-cursor-trailer.mjs" "$1"
+ROOT="$(git rev-parse --show-toplevel)"
+
+node_bin() {
+  if command -v node >/dev/null 2>&1; then
+    command -v node
+    return
+  fi
+  for dir in /opt/homebrew/bin /usr/local/bin; do
+    if [ -x "$dir/node" ]; then
+      printf '%s\n' "$dir/node"
+      return
+    fi
+  done
+  if [ -d "$HOME/.nvm/versions/node" ]; then
+    latest="$(ls -1 "$HOME/.nvm/versions/node" | sort -V | tail -n 1)"
+    if [ -n "$latest" ] && [ -x "$HOME/.nvm/versions/node/$latest/bin/node" ]; then
+      printf '%s\n' "$HOME/.nvm/versions/node/$latest/bin/node"
+      return
+    fi
+  fi
+  echo "commit-msg: node not found on PATH" >&2
+  exit 1
+}
+
+exec "$(node_bin)" "$ROOT/scripts/strip-cursor-trailer.mjs" "$1"

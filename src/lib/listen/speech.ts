@@ -1,5 +1,9 @@
 import { useEffect } from "react";
 import { isIOS, liveCaptionsOk } from "@/lib/listen/browser-capability";
+import {
+  CAPTIONS_NETWORK_NOTE,
+  captionsNetworkShouldWarn,
+} from "@/lib/listen/caption-status";
 import { markSpeechLive, roleForLane, stopCallShare } from "@/lib/listen/call-share";
 import { createSpeechSpans } from "@/lib/listen/speech-span";
 import { liveWindowFeatures, readOverlayPrefs } from "@/lib/overlay-prefs";
@@ -71,6 +75,7 @@ let restartTimer = 0;
 let greetTimer = 0;
 let greeted = false;
 let lastSpeechError = "";
+let networkFails = 0;
 /**
  * SpeechRecognition numbers its results, and extends the one at the current index
  * as more audio arrives — so the index is the event. The counter scopes it per
@@ -97,6 +102,7 @@ function ingestResult(event: RecEvent) {
     }
   }
   markSpeechLive();
+  networkFails = 0;
   useMeetHint.getState().setLiveDraft(cleanCaption(interim), roleForLane("mic"));
   const text = cleanCaption(finalText);
   if (!text) return;
@@ -189,7 +195,16 @@ function wire(instance: Recognition) {
       failSoft(hasLiveMic() ? "speech" : isFramed() ? "iframe" : "denied");
       return;
     }
-    // Network errors are transient; onend backs off and restarts.
+    // Network errors are transient; onend backs off and restarts. After a few
+    // in a row, tell the user — silent restart looked like Listen was working.
+    if (err === "network") {
+      networkFails += 1;
+      if (captionsNetworkShouldWarn(networkFails)) {
+        useMeetHint.getState().setAsrNote(CAPTIONS_NETWORK_NOTE);
+      }
+      return;
+    }
+    networkFails = 0;
   };
   instance.onend = () => {
     running = false;
@@ -295,6 +310,7 @@ export function toggleListening() {
 export function stopListening() {
   stopped = true;
   running = false;
+  networkFails = 0;
   window.clearTimeout(restartTimer);
   window.clearTimeout(greetTimer);
   try {
