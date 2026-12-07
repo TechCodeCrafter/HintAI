@@ -260,7 +260,7 @@ const WHOLE_APP_WORDS = new Set([
   "quick", "quickly", "brief", "briefly", "short", "summary", "summarize", "what", "whats", "s", "how",
   // the app
   "app", "application", "system", "code", "codebase", "repo", "repository", "project", "service",
-  "product", "platform", "tool", "software", "api",
+  "product", "platform", "tool", "software", "api", "server", "endpoint",
   // its shape
   "architecture", "architectural", "design", "designed", "structure", "structured", "built", "build",
   "organized", "organised", "laid", "out", "layout", "overview", "work", "works", "working",
@@ -348,17 +348,67 @@ function plainWords(text: string): string {
  */
 const NOT_A_PROJECT_NAME = /^(?:src|lib|libs|app|apps|api|doc|docs|test|tests|code|main|repo|project|new|tmp|temp|untitled)$/;
 
+/**
+ * Words a room adds when naming the product, not a part of it: "Windchill MCP
+ * Server", "the event-console service". "retry" is not one of these.
+ */
+const PRODUCT_NICK_NOUNS = new Set([
+  "server",
+  "service",
+  "api",
+  "app",
+  "application",
+  "platform",
+  "tool",
+  "product",
+  "system",
+  "endpoint",
+  "repo",
+  "repository",
+  "project",
+  "codebase",
+  "software",
+]);
+
+/**
+ * True when the spoken subject is clearly this loaded folder: the full folder
+ * name, the name plus "repo"/"project"/…, or enough of the folder's tokens that
+ * a product nickname matches ("Windchill MCP Server" for `rdb-windchill-mcp`).
+ * A single shared token ("mcp") is not enough, and an extra subject word that
+ * is not a product noun ("event-console retry") is a different question.
+ */
+function coversProjectTokens(said: string, known: readonly string[]): boolean {
+  const saidParts = said.split(" ").filter((word) => word.length >= 3);
+  const saidSet = new Set(saidParts);
+  if (saidSet.size === 0) return false;
+  for (const name of known) {
+    const parts = name.split(" ").filter((word) => word.length >= 3 && !NOT_A_PROJECT_NAME.test(word));
+    if (parts.length === 0) continue;
+    const hits = parts.filter((part) => saidSet.has(part));
+    const need = parts.length === 1 ? 1 : Math.min(2, parts.length);
+    if (hits.length < need) continue;
+    const extra = saidParts.filter((word) => !parts.includes(word));
+    if (extra.every((word) => PRODUCT_NICK_NOUNS.has(word))) return true;
+  }
+  return false;
+}
+
 function isProjectName(subject: string, names: readonly string[]): boolean {
-  let said = plainWords(subject.replace(/^(?:this|the|our|that) /, ""));
+  const stripArticle = (text: string) => text.replace(/^(?:this|the|our|that) /, "");
+  let said = plainWords(stripArticle(subject));
   if (!said) return false;
-  const known = new Set(
-    names.map(plainWords).filter((name) => name.length >= 3 && !NOT_A_PROJECT_NAME.test(name)),
-  );
-  if (known.has(said)) return true;
+  const known = [
+    ...new Set(names.map(plainWords).filter((name) => name.length >= 3 && !NOT_A_PROJECT_NAME.test(name))),
+  ];
+  if (known.includes(said)) return true;
+  // "the event-console repo" → still the project name.
   const bare = subject.replace(NOUN_AFTER_NAME, "");
-  if (bare === subject) return false;
-  said = plainWords(bare.replace(/^(?:this|the|our|that) /, ""));
-  return known.has(said);
+  if (bare !== subject) {
+    const named = plainWords(stripArticle(bare));
+    if (named && known.includes(named)) return true;
+    if (named) said = named;
+  }
+  return coversProjectTokens(said, known);
 }
 
 /** The question without its framing, lower-cased, for the shapes above. */
