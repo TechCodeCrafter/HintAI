@@ -50,6 +50,7 @@ const TIER_LABELS: Record<AnswerTier, string> = {
   explain: "explain",
   grounded: "grounded",
   synthesis: "synthesis",
+  assist: "assist",
   localCard: "localCard",
   reasoned: "reasoned",
   silent: "silent-reason",

@@ -1285,6 +1285,13 @@ button.considered-item:active {
 
 /* A model's explanation of cited code. Not the green of a line checked
    against the files, and not the amber of an answer with nothing behind it. */
+.badge-assisted {
+  background: color-mix(in oklab, var(--color-ok) 18%, transparent);
+  color: var(--color-ok);
+}
+html[data-theme="light"] .badge-assisted {
+  background: color-mix(in oklab, var(--color-ok) 14%, transparent);
+}
 .badge-explained {
   background: rgb(124 92 255 / 0.14);
   color: var(--color-accent);

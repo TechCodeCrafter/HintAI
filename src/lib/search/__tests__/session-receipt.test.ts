@@ -173,10 +173,10 @@ test("an explanation is listed apart from cited statements, and the receipt says
   assert.equal(receipt.outcomes.cited + receipt.outcomes.explained + receipt.outcomes.reasoned + receipt.outcomes.silent, receipt.entries.length);
   assert.equal(
     receiptTally(receipt),
-    "1 answered from a cited statement · 1 silent · 1 explained from cited code",
+    "1 answered from a cited statement · 1 silent · 1 explained from cited material",
   );
   const text = formatSessionReceiptText(receipt);
-  assert.match(text, /Question: What does retry do\?\nOutcome: Explained by the model from cited code\n/);
+  assert.match(text, /Question: What does retry do\?\nOutcome: Explained by the model from cited material\n/);
   assert.match(text, /the wording is the model's and was not checked\. It is not a cited statement\./);
   // The cited statement is still the only one called that.
   assert.equal(text.match(/^Outcome: Answered from cited statement$/gm)?.length, 1);

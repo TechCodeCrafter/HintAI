@@ -61,7 +61,7 @@ export function newFeedbackRecord(input: {
 export function answerKindFromCard(card: {
   say: string | null;
   silence?: unknown;
-  answerMode?: "docs" | "synthesized" | "explained" | "reasoned" | "generated";
+  answerMode?: "docs" | "synthesized" | "explained" | "assisted" | "reasoned" | "generated";
 }): AnswerKind {
   if (card.silence || card.say === null) {
     return "silent";

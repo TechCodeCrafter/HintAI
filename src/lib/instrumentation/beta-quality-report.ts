@@ -91,6 +91,7 @@ export function computeBetaQualityMetrics(input?: {
     explain: 0,
     grounded: 0,
     synthesis: 0,
+    assist: 0,
     localCard: 0,
     reasoned: 0,
     silent: 0,

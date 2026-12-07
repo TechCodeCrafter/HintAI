@@ -16,7 +16,7 @@ import { stillLoaded } from "@/lib/search/considered";
 import { currentWorkspaceId, defaultWorkspaceId } from "@/lib/auth/workspace";
 import { useAccountVaultReady } from "@/lib/auth/account-session";
 import { productState, productStateForSilence } from "@/lib/product-states";
-import { EXPLAINED_NOTE, REASONED_NOTE, cardUsedEvidence, isExplainedAnswer, isReasonedAnswer } from "@/lib/search/answer-mode";
+import { ASSISTED_NOTE, EXPLAINED_NOTE, REASONED_NOTE, cardUsedEvidence, isAssistedAnswer, isExplainedAnswer, isReasonedAnswer } from "@/lib/search/answer-mode";
 import { telemetryFromCard } from "@/lib/search/answer-history";
 import { recordBetaEventOnce } from "@/lib/instrumentation/beta-telemetry";
 import { useMeetHint } from "@/lib/store";
@@ -168,6 +168,11 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
                   ) : null}
                 </div>
                 <AnswerSay text={card.say} />
+                {isAssistedAnswer(card.answerMode) ? (
+                  <p className="generated-note" data-testid="assisted-note">
+                    {ASSISTED_NOTE}
+                  </p>
+                ) : null}
                 {isExplainedAnswer(card.answerMode) ? (
                   <p className="generated-note" data-testid="explained-note">
                     {EXPLAINED_NOTE}
@@ -216,7 +221,7 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
             <LexicalOnlyNote card={card} className="ml-2" />
             <VerifiedCitations
               citations={card.citations}
-              explained={isExplainedAnswer(card.answerMode)}
+              explained={isExplainedAnswer(card.answerMode) || isAssistedAnswer(card.answerMode)}
               loadedPaths={ready ? loadedPaths : undefined}
               onOpenCited={(cite) => {
                 if (cite.kind === "file") setOpenFile(cite.path);

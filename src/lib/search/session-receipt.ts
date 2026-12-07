@@ -54,7 +54,7 @@ export function receiptTally(receipt: SessionReceipt, separator = " · "): strin
   return [
     `${cited} answered from a cited statement`,
     `${silent} silent`,
-    ...(explained > 0 ? [`${explained} explained from cited code`] : []),
+    ...(explained > 0 ? [`${explained} explained from cited material`] : []),
     ...(reasoned > 0 ? [`${reasoned} general reasoning`] : []),
   ].join(separator);
 }

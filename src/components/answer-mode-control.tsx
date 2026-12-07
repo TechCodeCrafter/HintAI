@@ -1,4 +1,10 @@
-import { EXPLAINED_NOTE, REASONED_NOTE, modeLabel, type AnswerMode } from "@/lib/search/answer-mode";
+import {
+  ASSISTED_NOTE,
+  EXPLAINED_NOTE,
+  REASONED_NOTE,
+  modeLabel,
+  type AnswerMode,
+} from "@/lib/search/answer-mode";
 
 export function AnswerModeBadge({ mode, usedEvidence }: { mode?: AnswerMode; usedEvidence?: boolean }) {
   const label = modeLabel(mode, usedEvidence);
@@ -7,13 +13,21 @@ export function AnswerModeBadge({ mode, usedEvidence }: { mode?: AnswerMode; use
       ? "generated"
       : mode === "explained"
         ? "explained"
-        : mode === "reasoned"
-          ? "reasoned"
-          : mode === "synthesized"
-            ? "synthesized"
-            : "from-docs";
+        : mode === "assisted"
+          ? "assisted"
+          : mode === "reasoned"
+            ? "reasoned"
+            : mode === "synthesized"
+              ? "synthesized"
+              : "from-docs";
   const title =
-    kind === "explained" ? EXPLAINED_NOTE : kind === "reasoned" ? REASONED_NOTE : undefined;
+    kind === "explained"
+      ? EXPLAINED_NOTE
+      : kind === "assisted"
+        ? ASSISTED_NOTE
+        : kind === "reasoned"
+          ? REASONED_NOTE
+          : undefined;
   return (
     <span
       data-testid="card-badge"

@@ -228,13 +228,13 @@ export type Card = {
   /** Extract is "local". Synthesize/generate store the model name. */
   source: "grok" | "local" | "polished" | "assisted" | "synthesize" | string;
   /** How the spoken line was produced. */
-  answerMode?: "docs" | "synthesized" | "explained" | "reasoned" | "generated";
+  answerMode?: "docs" | "synthesized" | "explained" | "assisted" | "reasoned" | "generated";
   /** False when a synthesized line did not cite the pack. */
   usedEvidence?: boolean;
   modelName?: string;
   /** Flight-recorder id for thumbs-down feedback on this answer. */
   answerId?: string;
-  flightTier?: "explain" | "grounded" | "synthesis" | "localCard" | "reasoned" | "silent";
+  flightTier?: "explain" | "grounded" | "synthesis" | "assist" | "localCard" | "reasoned" | "silent";
   flightLatencyMs?: number;
 };
 
