@@ -61,12 +61,13 @@ export type ExplainStageReport = {
    * - `no-window`: the model was not asked to explain anything, because the
    *   top hit is not code (`found.skipped` is `top-hit-not-code`) or no whole
    *   function, class or file could be read and cited for the question. The
-   *   cited-line stages ran.
+   *   assist / cited-line stages then ran. `top-hit-not-code` does not set
+   *   `notExplained`: the question is about the document that ranked first.
    * - `model-skipped`: the caller asked for no model call (the daily limit).
    *
-   * A Card that is silent after `declined`, `no-window`, or an `unreachable`
-   * that went on to the cited-line stages says which of these it was, and
-   * names the code: see `notExplained`.
+   * A Card that is silent after `declined`, a non-document `no-window`, or an
+   * `unreachable` that went on to the cited-line stages says which of these
+   * it was, and names the code: see `notExplained`.
    */
   outcome: "answered" | "declined" | "unreachable" | "no-window" | "model-skipped";
 };
@@ -541,6 +542,12 @@ async function routeStages(
   // the loaded file and a model explains it, ahead of the composer's fast path
   // below, which would otherwise answer with such a line. A caller that asked
   // for no model call gets none: the code is not even read.
+  //
+  // When the top hit is a document (`top-hit-not-code`), the question is about
+  // what that document says (e.g. "how does the ingestion pipeline work?" with
+  // architecture.md ahead of `IngestionPipeline`). Assist / cite own that Card;
+  // do not brand silence as a failed code explanation of the camelCased name.
+  let documentLedExplain = false;
   if (opts?.intent?.kind === "explain-code" && opts.localOnly) {
     report.explain = { outcome: "model-skipped" };
   } else if (opts?.intent?.kind === "explain-code") {
@@ -554,7 +561,12 @@ async function routeStages(
     const noWindow = () => {
       explainMs = Math.round(performance.now() - explainStart);
       report.explain = { found, outcome: "no-window" };
-      unexplained = { cause: found.skipped === "top-hit-not-code" ? "not-code" : "no-code", name };
+      if (found.skipped === "top-hit-not-code") {
+        documentLedExplain = true;
+        unexplained = null;
+      } else {
+        unexplained = { cause: "no-code", name };
+      }
     };
     if (windows.length === 0) {
       noWindow();
@@ -625,13 +637,13 @@ async function routeStages(
     firstError = noteError(firstError, assisted);
     if (assisted.reason === "insufficient") modelDeclined = true;
     // Transport failure: offline composer is better than an empty Card.
-    // Content decline: do NOT fall back to a thin localCard line — that is
-    // the failure mode assist exists to replace. Stay silent (or local only
-    // when the model never ran).
     if (assisted.reason === "error" && isTransportError(assisted)) {
       return localFallback() ?? silence();
     }
-    return silence();
+    // Content decline after a document-led explain skip: the docs may still
+    // support a cited extract/synthesis. Fall through. Otherwise stay silent —
+    // do not replace assist with a thin localCard line.
+    if (!documentLedExplain) return silence();
   }
 
   // When assist is on, skip the localCard fast path — a thin cited line is
