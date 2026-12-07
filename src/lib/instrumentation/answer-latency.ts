@@ -36,7 +36,7 @@ export type AnswerStageTimings = {
   routeMs?: number;
   /** The code explanation stage, when it ran: reading the function and the model call. */
   explainMs?: number;
-  /** Cursor-style assist stage (grounded explanation, no verifyClaim). */
+  /** Assist stage (grounded explanation, no verifyClaim). */
   assistMs?: number;
   groundedMs?: number;
   synthesisMs?: number;

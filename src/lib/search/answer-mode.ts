@@ -6,7 +6,7 @@
  * - `explained`: a model's explanation of a function read from the loaded
  *   files, cited to that function. Its wording is the model's and is not
  *   checked word by word. Only the explanation path produces it.
- * - `assisted`: Cursor-style explanation grounded in cited passages from the
+ * - `assisted`: grounded explanation grounded in cited passages from the
  *   loaded files. Wording is the model's; not checked word for word. Live's
  *   default when a model can answer.
  * - `reasoned`: Tier 2 general reasoning for questions where retrieval found
@@ -19,7 +19,7 @@ export type AnswerMode = "docs" | "synthesized" | "explained" | "assisted" | "re
 /** Shown wherever an explained answer is, so nobody reads it as a quoted line. */
 export const EXPLAINED_NOTE = "Written by the model from the cited code. Not checked word for word.";
 
-/** Shown wherever an assisted (Cursor-style) answer is. */
+/** Shown wherever an assisted answer is. */
 export const ASSISTED_NOTE =
   "Written by the model from the cited passages. Not a verbatim quote from one line.";
 
@@ -31,7 +31,7 @@ export function isExplainedAnswer(mode?: AnswerMode): boolean {
   return mode === "explained";
 }
 
-/** True for Cursor-style grounded explanations from documents. */
+/** True for Grounded explanations from documents. */
 export function isAssistedAnswer(mode?: AnswerMode): boolean {
   return mode === "assisted";
 }

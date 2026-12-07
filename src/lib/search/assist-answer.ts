@@ -1,5 +1,5 @@
 /**
- * Cursor-style grounded answers from the loaded files.
+ * Grounded explanations from the loaded files.
  *
  * Unlike extract/synthesize, the wording is not checked word for word against
  * the source. The model may explain and combine what the cited passages say.
@@ -57,6 +57,12 @@ Architecture, ingestion, pipeline, and tools-spec documents are supporting detai
 
 /** Soft cap so a Live card stays speakable. */
 export const ASSIST_MAX_SENTENCES = 5;
+
+/** Fewer, shorter passages than extract — Live TTFT matters more than breadth. */
+export const ASSIST_CHUNK_CAP = 5;
+export const ASSIST_CHUNK_CHARS = 800;
+/** Spoken card budget; store may still pass SYNTHESIZE_MAX_TOKENS. */
+export const ASSIST_MAX_TOKENS = 280;
 
 /**
  * Minimum share of content words in the answer that must appear in the cited
@@ -249,7 +255,7 @@ export function buildAssistPrompt(
   return `${instruction}
 ${turns?.length ? historyBlock(undefined, turns) : ""}
 DOCUMENTS:
-${formatChunksForAssist(hits, material)}
+${formatChunksForAssist(hits, material, ASSIST_CHUNK_CAP, ASSIST_CHUNK_CHARS)}
 
 QUESTION: "${query}"`;
 }
@@ -311,7 +317,7 @@ export async function assistAnswer(
     query,
     buildAssistPrompt(query, preferred, opts?.material, opts?.threadTurns, overview),
     "assist",
-    { ...opts, maxTokens: opts?.maxTokens ?? 500 },
+    { ...opts, maxTokens: Math.min(opts?.maxTokens ?? ASSIST_MAX_TOKENS, ASSIST_MAX_TOKENS) },
   );
   const llmMs = Math.round(performance.now() - llmStart);
   if (!remote.ok) return { ...remote, timing: { llmMs, verifyMs: 0 } };
@@ -320,7 +326,7 @@ export async function assistAnswer(
   if (!say) return { ok: false, reason: "insufficient", timing: { llmMs, verifyMs: 0 } };
 
   // Resolve citations against the same ordered list the prompt showed.
-  const found = evidenceForMarkers(remote.text, preferred, opts?.pack, opts?.material);
+  const found = evidenceForMarkers(remote.text, preferred, opts?.pack, opts?.material, ASSIST_CHUNK_CAP);
   if (found.evidence.length === 0) {
     return { ok: false, reason: "insufficient", timing: { llmMs, verifyMs: 0 } };
   }

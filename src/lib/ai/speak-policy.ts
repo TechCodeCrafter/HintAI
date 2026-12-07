@@ -4,7 +4,7 @@
  * - synthesize: weak synthesis with document chunks
  * - explain: code explanation without documents
  * - reasoning: Tier 2 general reasoning for questions without strong retrieval
- * - assist: Cursor-style explanation grounded in document chunks (not verbatim)
+ * - assist: Grounded explanation grounded in document chunks (not verbatim)
  */
 export type SpeakPolicy = "extract" | "synthesize" | "explain" | "reasoning" | "assist";
 

@@ -116,7 +116,7 @@ test("Windchill product nickname is a project overview ask against the folder na
   assert.equal(projectOverviewAsk("what does the ingest pipeline do?", names), null);
 });
 
-test("assist prompt asks for a Cursor-style explanation, not a single quoted line", () => {
+test("assist prompt asks for a grounded explanation, not a single quoted line", () => {
   const prompt = buildAssistPrompt("What is the Windchill MCP Server?", [README], undefined, undefined, true);
   assert.match(prompt, /clear, helpful explanation/i);
   assert.match(prompt, /not a single quoted line/i);
