@@ -464,6 +464,9 @@ test("the project can be asked about by the name of its folder", async () => {
   for (const question of ["what is console?", "what is event?", "what is event-console retry?"]) {
     assert.equal(projectOverviewAsk(question, names), null, question);
   }
+  // Product nickname covering enough folder tokens ("Windchill MCP Server" ↔ rdb-windchill-mcp).
+  assert.equal(projectOverviewAsk("What is the Windchill MCP Server?", ["rdb-windchill-mcp"]), "wider");
+  assert.equal(projectOverviewAsk("what is the mcp tools spec?", ["rdb-windchill-mcp"]), null);
 
   // Stored under its folder, the name is known from the paths alone.
   const pack = underFolder(WITH_README, FOLDER);

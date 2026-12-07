@@ -3,14 +3,18 @@ import { test } from "node:test";
 
 import {
   ASSIST_INSTRUCTION,
+  ASSIST_OVERVIEW_INSTRUCTION,
   assistAnchored,
   assistAnswer,
   assistSay,
   buildAssistPrompt,
+  dedupeAssistSiblings,
+  preferAssistHits,
 } from "../assist-answer.ts";
 import { routeSearchAnswer } from "../answer-route.ts";
 import { textEvidence } from "../evidence.ts";
-import type { Hit } from "../../repo/types.ts";
+import { isProjectOverviewQuery, projectOverviewAsk } from "../question.ts";
+import type { Hit, RepoPack } from "../../repo/types.ts";
 
 const readmeText = [
   "# Windchill MCP Server",
@@ -24,10 +28,17 @@ const readmeText = [
   "- Clients must provide user_email for audit on every tool call",
 ].join("\n");
 
+const architectureText = [
+  "# Windchill MCP Server - Full Architecture (Ingestion to Q/A)",
+  "",
+  "This document covers the document ingestion and quality assurance pipeline.",
+  "Extractors for doc, pdf, and images are chosen through trial and error.",
+].join("\n");
+
 const README: Hit = {
   id: "readme-1",
   kind: "code",
-  path: "README.md",
+  path: "rdb-windchill-mcp/README.md",
   startLine: 1,
   endLine: 20,
   startOffset: 0,
@@ -35,8 +46,61 @@ const README: Hit = {
   score: 10,
 };
 
+const ARCHITECTURE: Hit = {
+  id: "arch-1",
+  kind: "code",
+  path: "rdb-windchill-mcp/docs/architecture-mcp-server.md",
+  startLine: 1,
+  endLine: 20,
+  startOffset: 0,
+  text: architectureText,
+  score: 20,
+};
+
+const ARCHITECTURE_DOCX: Hit = {
+  id: "arch-docx",
+  kind: "code",
+  path: "rdb-windchill-mcp/docs/architecture-mcp-server.docx",
+  startLine: 1,
+  endLine: 20,
+  startOffset: 0,
+  text: architectureText,
+  score: 19,
+};
+
+const TOOLS_SPEC: Hit = {
+  id: "tools-1",
+  kind: "code",
+  path: "rdb-windchill-mcp/docs/mcp-tools-spec.md",
+  startLine: 1,
+  endLine: 10,
+  startOffset: 0,
+  text: "MCP tool contracts and phase split.",
+  score: 18,
+};
+
+const WINDCHILL_PACK: RepoPack = {
+  id: "p",
+  name: "rdb-windchill-mcp",
+  description: "",
+  commits: [],
+  files: [
+    { path: "rdb-windchill-mcp/README.md", language: "markdown", content: readmeText },
+    {
+      path: "rdb-windchill-mcp/docs/architecture-mcp-server.md",
+      language: "markdown",
+      content: architectureText,
+    },
+    {
+      path: "rdb-windchill-mcp/docs/mcp-tools-spec.md",
+      language: "markdown",
+      content: "MCP tool contracts and phase split.",
+    },
+  ],
+};
+
 const span = textEvidence({
-  path: "README.md",
+  path: "rdb-windchill-mcp/README.md",
   content: readmeText,
   start: 0,
   end: readmeText.length,
@@ -44,14 +108,45 @@ const span = textEvidence({
   sourceType: "markdown",
 });
 
+test("Windchill product nickname is a project overview ask against the folder name", () => {
+  const names = ["rdb-windchill-mcp"];
+  assert.equal(projectOverviewAsk("What is the Windchill MCP Server?", names), "wider");
+  assert.ok(isProjectOverviewQuery("What is the Windchill MCP Server?", names));
+  assert.equal(projectOverviewAsk("What is the Windchill MCP Server?"), null);
+  assert.equal(projectOverviewAsk("what does the ingest pipeline do?", names), null);
+});
+
 test("assist prompt asks for a Cursor-style explanation, not a single quoted line", () => {
-  const prompt = buildAssistPrompt("What is the Windchill MCP Server?", [README]);
+  const prompt = buildAssistPrompt("What is the Windchill MCP Server?", [README], undefined, undefined, true);
   assert.match(prompt, /clear, helpful explanation/i);
   assert.match(prompt, /not a single quoted line/i);
   assert.match(prompt, /INSUFFICIENT/);
   assert.match(prompt, /Never invent/);
   assert.match(prompt, /Windchill MCP Server/);
+  assert.match(prompt, /Lead with the product definition/i);
+  assert.ok(prompt.includes(ASSIST_OVERVIEW_INSTRUCTION.slice(0, 40)));
   assert.ok(prompt.startsWith(ASSIST_INSTRUCTION.slice(0, 40)));
+});
+
+test("preferAssistHits puts README ahead of architecture and tools-spec for overview asks", () => {
+  const preferred = preferAssistHits(
+    "What is the Windchill MCP Server?",
+    [ARCHITECTURE, ARCHITECTURE_DOCX, TOOLS_SPEC],
+    { pack: WINDCHILL_PACK },
+  );
+  assert.equal(preferred[0]?.path, "rdb-windchill-mcp/README.md");
+  assert.ok(preferred.every((hit) => !hit.path.endsWith(".docx")), "Office twin of the .md is dropped");
+  const paths = preferred.map((hit) => hit.path);
+  assert.ok(paths.indexOf("rdb-windchill-mcp/README.md") < paths.indexOf(ARCHITECTURE.path));
+  assert.ok(paths.indexOf(ARCHITECTURE.path) < paths.indexOf(TOOLS_SPEC.path) || paths.includes(TOOLS_SPEC.path));
+});
+
+test("dedupeAssistSiblings keeps markdown over docx for the same stem", () => {
+  const kept = dedupeAssistSiblings([ARCHITECTURE_DOCX, ARCHITECTURE]);
+  assert.deepEqual(
+    kept.map((hit) => hit.path),
+    [ARCHITECTURE.path],
+  );
 });
 
 test("assistSay keeps more than two sentences", () => {
@@ -129,13 +224,7 @@ test("with assist on, a thin localCard line is not preferred over the model expl
   let asks = 0;
   const routed = await routeSearchAnswer("What is the Windchill MCP Server?", [README], performance.now(), {
     assist: true,
-    pack: {
-      id: "p",
-      name: "windchill",
-      description: "",
-      commits: [],
-      files: [{ path: "README.md", language: "markdown", content: readmeText }],
-    },
+    pack: WINDCHILL_PACK,
     ask: async () => {
       asks += 1;
       return { text: reply, modelName: "test-model" };
@@ -152,13 +241,7 @@ test("when assist declines, extract/synthesize are not called and thin localCard
   const policies: string[] = [];
   const routed = await routeSearchAnswer("What is the Windchill MCP Server?", [README], performance.now(), {
     assist: true,
-    pack: {
-      id: "p",
-      name: "windchill",
-      description: "",
-      commits: [],
-      files: [{ path: "README.md", language: "markdown", content: readmeText }],
-    },
+    pack: WINDCHILL_PACK,
     ask: async (payload) => {
       policies.push(payload.policy ?? "extract");
       return { text: "INSUFFICIENT", modelName: "test-model" };
@@ -171,4 +254,32 @@ test("when assist declines, extract/synthesize are not called and thin localCard
   assert.notEqual(routed.tier, "grounded");
   assert.notEqual(routed.tier, "synthesis");
   assert.notEqual(routed.tier, "localCard");
+});
+
+test("overview assist sees README first even when architecture ranked higher in retrieval", async () => {
+  let prompt = "";
+  const reply =
+    "The Windchill MCP Server is a shared MCP endpoint on Amazon Bedrock AgentCore Runtime with Entra ID JWT authentication [1]. Clients send a Bearer token and user_email for audit [1].";
+  const routed = await routeSearchAnswer(
+    "What is the Windchill MCP Server?",
+    [ARCHITECTURE, ARCHITECTURE_DOCX, TOOLS_SPEC],
+    performance.now(),
+    {
+      assist: true,
+      pack: WINDCHILL_PACK,
+      ask: async (payload) => {
+        prompt = payload.prompt;
+        return { text: reply, modelName: "test-model" };
+      },
+    },
+  );
+  assert.equal(routed.tier, "assist");
+  assert.match(routed.card.say ?? "", /Bedrock AgentCore/i);
+  assert.doesNotMatch(routed.card.say ?? "", /ingestion and quality assurance/i);
+  assert.match(prompt, /Lead with the product definition/i);
+  // Document [1] in the prompt is the README head, not the architecture pipeline.
+  const docs = prompt.slice(prompt.indexOf("DOCUMENTS:"));
+  const readmeAt = docs.indexOf("rdb-windchill-mcp/README.md");
+  const archAt = docs.indexOf("architecture-mcp-server.md");
+  assert.ok(readmeAt >= 0 && archAt >= 0 && readmeAt < archAt, "README must precede architecture in the prompt");
 });
