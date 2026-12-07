@@ -283,3 +283,110 @@ test("overview assist sees README first even when architecture ranked higher in 
   const archAt = docs.indexOf("architecture-mcp-server.md");
   assert.ok(readmeAt >= 0 && archAt >= 0 && readmeAt < archAt, "README must precede architecture in the prompt");
 });
+
+test("document-led how-does: assist answers from architecture, not a failed IngestionPipeline explain", async () => {
+  const pipelineHit: Hit = {
+    id: "pipe-1",
+    kind: "code",
+    path: "rdb-windchill-mcp/ingestion/src/windchill_ingest/pipeline.py",
+    startLine: 139,
+    endLine: 160,
+    startOffset: 0,
+    text: "class IngestionPipeline:\n    def run(self):\n        pass\n",
+    score: 5,
+  };
+  // Architecture doc ranks first — same failure mode as the Live screenshot.
+  const hits = [ARCHITECTURE, pipelineHit];
+  const intent = {
+    kind: "explain-code" as const,
+    pattern: "how-does" as const,
+    targets: [
+      {
+        name: "IngestionPipeline",
+        asked: "ingestion pipeline",
+        kind: "symbol" as const,
+        grounding: "declared" as const,
+        paths: [pipelineHit.path],
+      },
+    ],
+  };
+  const reply =
+    "The ingestion pipeline covers document ingestion and quality assurance, with extractors for doc, pdf, and images chosen through trial and error [1].";
+  const routed = await routeSearchAnswer("How does the ingestion pipeline work?", hits, performance.now(), {
+    assist: true,
+    intent,
+    pack: {
+      ...WINDCHILL_PACK,
+      files: [
+        ...WINDCHILL_PACK.files,
+        { path: pipelineHit.path, language: "python", content: pipelineHit.text ?? "" },
+      ],
+    },
+    ask: async (payload) => {
+      assert.equal(payload.policy, "assist");
+      return { text: reply, modelName: "test-model" };
+    },
+  });
+  assert.equal(routed.tier, "assist");
+  assert.match(routed.card.say ?? "", /ingestion/i);
+  assert.doesNotMatch(routed.card.say ?? "", /IngestionPipeline was not explained/i);
+  assert.equal(routed.explain?.outcome, "no-window");
+  assert.equal(routed.explain?.found?.skipped, "top-hit-not-code");
+});
+
+test("document-led how-does: when assist declines, cite stages still run instead of notExplained silence", async () => {
+  const claim =
+    "This document covers the document ingestion and quality assurance pipeline.";
+  const arch: Hit = { ...ARCHITECTURE, text: `${architectureText}\n${claim}` };
+  const pipelineHit: Hit = {
+    id: "pipe-1",
+    kind: "code",
+    path: "rdb-windchill-mcp/ingestion/src/windchill_ingest/pipeline.py",
+    startLine: 139,
+    endLine: 160,
+    startOffset: 0,
+    text: "class IngestionPipeline:\n    def run(self):\n        pass\n",
+    score: 5,
+  };
+  const policies: string[] = [];
+  const routed = await routeSearchAnswer("How does the ingestion pipeline work?", [arch, pipelineHit], performance.now(), {
+    assist: true,
+    intent: {
+      kind: "explain-code",
+      pattern: "how-does",
+      targets: [
+        {
+          name: "IngestionPipeline",
+          asked: "ingestion pipeline",
+          kind: "symbol",
+          grounding: "declared",
+          paths: [pipelineHit.path],
+        },
+      ],
+    },
+    pack: {
+      ...WINDCHILL_PACK,
+      files: [
+        ...WINDCHILL_PACK.files,
+        { path: arch.path, language: "markdown", content: arch.text ?? "" },
+        { path: pipelineHit.path, language: "python", content: pipelineHit.text ?? "" },
+      ],
+    },
+    ask: async (payload) => {
+      policies.push(payload.policy ?? "extract");
+      if (payload.policy === "assist") return { text: "INSUFFICIENT", modelName: "test" };
+      // Verbatim extract from the architecture passage.
+      return { text: `${claim} [1]`, modelName: "test" };
+    },
+  });
+  assert.ok(policies.includes("assist"));
+  assert.ok(
+    policies.includes("extract") ||
+      policies.includes("synthesize") ||
+      routed.tier === "grounded" ||
+      routed.tier === "synthesis" ||
+      routed.tier === "localCard",
+  );
+  assert.doesNotMatch(routed.card.reason ?? "", /IngestionPipeline was not explained/i);
+  if (routed.card.say) assert.match(routed.card.say, /ingestion/i);
+});
