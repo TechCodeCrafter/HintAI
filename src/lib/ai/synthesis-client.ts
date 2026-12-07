@@ -208,6 +208,9 @@ function systemFor(policy: SpeakPolicy): string {
   if (policy === "explain") {
     return "Follow the user instructions exactly. Explain only the code in the prompt. Never use general knowledge about what code with these names usually does. Reply with only the spoken explanation.";
   }
+  if (policy === "assist") {
+    return "Follow the user instructions exactly. Answer only from the document chunks in the prompt. Write a clear explanation, not a single quoted line. Cite with [n]. Never use general knowledge. Reply with only the spoken answer or INSUFFICIENT.";
+  }
   // General reasoning policy for Tier 2: not grounded in documents, uses
   // engineering knowledge. The prompt carries style instructions.
   if (policy === "reasoning") {

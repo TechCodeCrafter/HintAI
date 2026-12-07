@@ -19,6 +19,10 @@ test("normalizePolicy preserves reasoning policy", () => {
   assert.equal(normalizePolicy("reasoning"), "reasoning", "reasoning policy must pass through unchanged");
 });
 
+test("normalizePolicy preserves assist policy", () => {
+  assert.equal(normalizePolicy("assist"), "assist");
+});
+
 test("normalizePolicy defaults unknown policy to extract", () => {
   assert.equal(normalizePolicy("bogus"), "extract");
 });

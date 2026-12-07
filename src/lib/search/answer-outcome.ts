@@ -25,7 +25,7 @@ export type AnswerOutcome = "cited" | "explained" | "reasoned" | "silent";
 export const OUTCOME_LABEL: Record<AnswerOutcome, string> = {
   cited: "Answered from cited statement",
   silent: "Silent — no citable statement",
-  explained: "Explained by the model from cited code",
+  explained: "Explained by the model from cited material",
   reasoned: "General reasoning (not from your files)",
 };
 
@@ -45,12 +45,14 @@ export function saidWithCitation(item: Pick<AnswerHistoryItem, "say" | "badge" |
 export function outcomeOfAnswer(item: Pick<AnswerHistoryItem, "say" | "badge" | "citations">): AnswerOutcome {
   if (item.badge === "reasoned") return "reasoned";
   if (!saidWithCitation(item)) return "silent";
-  return item.badge === "explained" ? "explained" : "cited";
+  if (item.badge === "explained" || item.badge === "assisted") return "explained";
+  return "cited";
 }
 
 /** The outcome for the stage that decided a Card, as the search details name stages. */
 export function outcomeOfStage(stage: string): AnswerOutcome {
   if (stage === "silence") return "silent";
   if (stage === "reasoned" || stage === "tier2") return "reasoned";
-  return stage === "explain" || stage === "explainCode" ? "explained" : "cited";
+  if (stage === "explain" || stage === "explainCode" || stage === "assist") return "explained";
+  return "cited";
 }

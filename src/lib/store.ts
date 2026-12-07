@@ -2689,12 +2689,9 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     // and no full search or model call is made. Otherwise the full search runs
     // as it always has. The question itself is not rewritten either way.
     const followUp = isThreadFollowUp(canonical, state.memory, { resolved });
-    // A live meeting stays pure cite-or-silence: the Card is what gets said to
-    // the room, so nothing on it is a model's own wording. That covers a
-    // question heard and answered on its own, one lifted from the transcript
-    // because nothing was typed, and one typed while the meeting is being
-    // listened to (or the scripted one is playing). None of them is
-    // classified, and none is ever explained by a model.
+    // Live questions still skip the explain-code classifier (that path is for
+    // typed "what does this function do?" outside a meeting). They do use the
+    // assist path below: a Cursor-style explanation from retrieved passages.
     const live = Boolean(opts?.live) || state.armed || state.playing || (explicit === undefined && !typed);
     // What a question asked on purpose, outside a meeting, is after. One that
     // asks what a piece of code does is answered by a model explaining the
@@ -2705,6 +2702,9 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     // - For live meetings: uses allowLiveReasoning (default OFF, no UI yet)
     // The card carries the Reasoned badge either way.
     const allowReasoning = live ? state.allowLiveReasoning : state.allowTypedReasoning;
+    // Cursor-style grounded explanations in Live (and typed Ask): prefer a
+    // model answer from the retrieved passages over a single cited line.
+    const assist = !modelQuotaSpent;
     // Such a question names its code, so the function is found by name in the
     // whole space. It is not first looked up in the files the thread cited,
     // where the composer would answer it with a line from nearby. With no
@@ -2871,6 +2871,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
           localOnly: modelQuotaSpent ? "quota" : undefined,
           intent,
           allowReasoning,
+          assist,
           vocab: state.vocab,
         });
       } catch (error) {

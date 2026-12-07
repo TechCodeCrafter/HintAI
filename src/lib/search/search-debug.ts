@@ -33,7 +33,13 @@ export const SEARCH_DEBUG_TOP = 10;
 const KEEP = 20;
 
 /** The function that produced the card, or `silence` when none could. */
-export type SearchDebugStage = "localCard" | "explainCode" | "generateAnswer" | "synthesizeAnswer" | "silence";
+export type SearchDebugStage =
+  | "localCard"
+  | "explainCode"
+  | "assistAnswer"
+  | "generateAnswer"
+  | "synthesizeAnswer"
+  | "silence";
 
 export type SearchDebugHit = {
   rank: number;
@@ -220,6 +226,7 @@ declare global {
 /** The router's tier, named after the function that ran. */
 export function stageOfTier(tier: AnswerTier): SearchDebugStage {
   if (tier === "explain") return "explainCode";
+  if (tier === "assist") return "assistAnswer";
   if (tier === "grounded") return "generateAnswer";
   if (tier === "synthesis") return "synthesizeAnswer";
   if (tier === "localCard") return "localCard";
@@ -477,8 +484,11 @@ export function explainWindowsLine(notes: ExplainWindowNotes): string {
 }
 
 /** The stage, in the words the panel and the ticket use. */
-export function stageLabel(stage: SearchDebugStage): "explain" | "generate" | "synthesize" | "localCard" | "silence" {
+export function stageLabel(
+  stage: SearchDebugStage,
+): "explain" | "assist" | "generate" | "synthesize" | "localCard" | "silence" {
   if (stage === "explainCode") return "explain";
+  if (stage === "assistAnswer") return "assist";
   if (stage === "generateAnswer") return "generate";
   if (stage === "synthesizeAnswer") return "synthesize";
   return stage;

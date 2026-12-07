@@ -12,7 +12,7 @@ import { commitEvidence, textEvidence, verifyClaim, type Evidence, type TextEvid
  * line stages, whose output is checked word by word. `explain` is the code
  * explanation stage in `explain-code.ts`, whose output is not.
  */
-export type AnswerPolicy = "extract" | "synthesize" | "explain" | "reasoning";
+export type AnswerPolicy = "extract" | "synthesize" | "explain" | "reasoning" | "assist";
 
 export type GeneratedAnswer = {
   say: string;
@@ -97,6 +97,11 @@ function formatChunks(hits: Hit[], material?: SpaceMaterialView): string {
     return `[${i + 1}] ${chunkHeader(hit, material)}\n${(hit.text ?? "").slice(0, CHUNK_CHARS)}`;
   });
   return chunks.length > 0 ? chunks.join("\n\n") : "(no matching documents)";
+}
+
+/** Same chunk list the assist path shows the model (and resolves [n] against). */
+export function formatChunksForAssist(hits: Hit[], material?: SpaceMaterialView): string {
+  return formatChunks(hits, material);
 }
 
 /** One earlier question and the line that was spoken for it. */
@@ -343,7 +348,7 @@ function citationFrom(hit: Hit, evidence: Evidence, material?: SpaceMaterialView
   );
 }
 
-function evidenceForMarkers(
+export function evidenceForMarkers(
   text: string,
   hits: Hit[],
   pack?: RepoPack,

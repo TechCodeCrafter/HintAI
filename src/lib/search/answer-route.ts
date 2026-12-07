@@ -8,6 +8,7 @@ import { EXPLAIN_CODE_CHARS, explainCode, explainable } from "./explain-code.ts"
 import type { QuestionIntent } from "./explain-intent.ts";
 import { explainWindows, filesIn, type ExplainWindows, type FileLookup } from "./explain-window.ts";
 import type { LocalCardContext } from "./local-card.ts";
+import { assistAnswer } from "./assist-answer.ts";
 import {
   generateAnswer,
   synthesizeAnswer,
@@ -33,10 +34,11 @@ import { shouldTryTier2, generateReasonedAnswer } from "./general-reasoning.ts";
  * Which stage produced the Card. `explain` is a model's explanation of a
  * function read from the loaded files; `grounded` and `synthesis` are model
  * lines checked word by word against the chunks they cite; `localCard` is the
- * offline composer; `reasoned` is Tier 2 general reasoning for questions
- * where retrieval found no strong evidence.
+ * offline composer; `assist` is a Cursor-style explanation from cited
+ * passages (wording not verified); `reasoned` is Tier 2 general reasoning
+ * for questions where retrieval found no strong evidence.
  */
-export type AnswerTier = "explain" | "grounded" | "synthesis" | "localCard" | "reasoned" | "silent";
+export type AnswerTier = "explain" | "grounded" | "synthesis" | "assist" | "localCard" | "reasoned" | "silent";
 
 /**
  * What the explanation stage did with a question that asks what a piece of
@@ -141,6 +143,12 @@ export type RouteSearchOpts = GenerateOpts & {
    * reasoning during live meetings.
    */
   allowReasoning?: boolean;
+  /**
+   * Cursor-style grounded explanations from retrieved passages. When true,
+   * the route prefers `assistAnswer` over the localCard fast path and the
+   * verbatim extract stages. Default for Live when a model can answer.
+   */
+  assist?: boolean;
   /**
    * Vocabulary from the loaded pack. When provided, shouldTryTier2 uses it
    * to detect project-specific terms (case-insensitive) that should block
@@ -426,12 +434,14 @@ async function routeStages(
   // stage did not answer it. A silent Card then says so, by name.
   let unexplained: ExplainGap | null = null;
   let groundedMs = 0;
+  let assistMs = 0;
   let synthesisMs = 0;
   let localCardMs = 0;
 
   const routeStages = (): Partial<AnswerStageTimings> => ({
     routeMs: Math.round(performance.now() - routeStart),
     ...(explainMs === undefined ? {} : { explainMs }),
+    ...(assistMs ? { assistMs } : {}),
     groundedMs,
     synthesisMs,
     localCardMs,
@@ -590,7 +600,43 @@ async function routeStages(
     }
   }
 
-  if (localAttempt && localCardFastPathEligible(localAttempt.card, hits)) {
+  // Cursor-style assist: explain from the retrieved passages before the
+  // composer can answer with a single thin line (e.g. a cross-link in a doc).
+  if (opts?.assist && !opts.localOnly) {
+    const assistStart = performance.now();
+    const assisted = await assistAnswer(query, hits, t0, opts);
+    assistMs = Math.round(performance.now() - assistStart);
+    if (assisted.timing) {
+      llmMs += assisted.timing.llmMs;
+      verifyMs += assisted.timing.verifyMs;
+    }
+    modelAsked = true;
+    if (assisted.ok) {
+      const latency = latencyOf(t0, retrieveMs, assisted.timing, routeStages());
+      return successCard(
+        query,
+        assisted.answer,
+        "assist",
+        "assist",
+        latency,
+        progressiveFor("assist", latency.totalMs, assisted.answer.say),
+      );
+    }
+    firstError = noteError(firstError, assisted);
+    if (assisted.reason === "insufficient") modelDeclined = true;
+    // Transport failure: offline composer is better than an empty Card.
+    // Content decline: do NOT fall back to a thin localCard line — that is
+    // the failure mode assist exists to replace. Stay silent (or local only
+    // when the model never ran).
+    if (assisted.reason === "error" && isTransportError(assisted)) {
+      return localFallback() ?? silence();
+    }
+    return silence();
+  }
+
+  // When assist is on, skip the localCard fast path — a thin cited line is
+  // not the Cursor-style answer. The composer remains the offline fallback.
+  if (!opts?.assist && localAttempt && localCardFastPathEligible(localAttempt.card, hits)) {
     const routed = localCardRouteFromAttempt(
       query,
       t0,

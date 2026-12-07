@@ -92,7 +92,7 @@ test("before any question the screens say what the loop is, and after it the rec
   await page.getByTestId("session-receipt-open").click();
   const receipt = page.getByTestId("session-receipt-panel");
   await expect(receipt.getByTestId("session-receipt-tally")).toContainText(
-    "1 answered from a cited statement · 1 silent · 1 explained from cited code",
+    "1 answered from a cited statement · 1 silent · 1 explained from cited material",
   );
 
   const answered = receipt.getByTestId("session-receipt-answered");

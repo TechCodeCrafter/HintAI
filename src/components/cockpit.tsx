@@ -65,9 +65,11 @@ import { SourcesExclusionAlert } from "@/components/sources-exclusion-alert";
 import { pathExcluded } from "@/lib/context/exclusions";
 import { isPdfSource } from "@/lib/context/types";
 import {
+  ASSISTED_NOTE,
   EXPLAINED_NOTE,
   REASONED_NOTE,
   cardUsedEvidence,
+  isAssistedAnswer,
   isExplainedAnswer,
   isGeneratedAnswer,
   isReasonedAnswer,
@@ -2053,7 +2055,7 @@ function CardPane({
       <VerifiedCitations
         citations={card.citations}
         overlay={overlay}
-        explained={isExplainedAnswer(card.answerMode)}
+        explained={isExplainedAnswer(card.answerMode) || isAssistedAnswer(card.answerMode)}
         // While the space is still loading, "not loaded" would be a guess.
         loadedPaths={searchReady ? loadedPaths : undefined}
         // Current file hashes for citation staleness detection
@@ -2130,17 +2132,26 @@ function CardPane({
                       <AnswerSay text={card.say} className={sayClamped ? "line-clamp-2" : undefined} />
                     ) : null}
                     <p className="text-xs text-muted" data-testid="answer-confidence">
-                      {isExplainedAnswer(card?.answerMode)
-                        ? "Model explanation"
-                        : card?.flightTier === "grounded"
-                          ? "High confidence"
-                          : card?.flightTier === "synthesis"
-                            ? "Synthesized"
-                            : card?.flightTier === "localCard"
-                              ? "From your files"
-                              : "Supported"}
+                      {isAssistedAnswer(card?.answerMode)
+                        ? "Answered from your files"
+                        : isExplainedAnswer(card?.answerMode)
+                          ? "Model explanation"
+                          : card?.flightTier === "grounded"
+                            ? "High confidence"
+                            : card?.flightTier === "synthesis"
+                              ? "Synthesized"
+                              : card?.flightTier === "assist"
+                                ? "Answered from your files"
+                                : card?.flightTier === "localCard"
+                                  ? "From your files"
+                                  : "Supported"}
                       {card?.citations?.length ? ` · ${card.citations.length} source${card.citations.length === 1 ? "" : "s"}` : ""}
                     </p>
+                    {isAssistedAnswer(card?.answerMode) ? (
+                      <p className="generated-note" data-testid="assisted-note">
+                        {ASSISTED_NOTE}
+                      </p>
+                    ) : null}
                     {isExplainedAnswer(card?.answerMode) ? (
                       <p className="generated-note" data-testid="explained-note">
                         {EXPLAINED_NOTE}
