@@ -100,8 +100,16 @@ function formatChunks(hits: Hit[], material?: SpaceMaterialView): string {
 }
 
 /** Same chunk list the assist path shows the model (and resolves [n] against). */
-export function formatChunksForAssist(hits: Hit[], material?: SpaceMaterialView): string {
-  return formatChunks(hits, material);
+export function formatChunksForAssist(
+  hits: Hit[],
+  material?: SpaceMaterialView,
+  cap = CHUNK_CAP,
+  chars = CHUNK_CHARS,
+): string {
+  const chunks = hitsForPrompt(hits, cap).map((hit, i) => {
+    return `[${i + 1}] ${chunkHeader(hit, material)}\n${(hit.text ?? "").slice(0, chars)}`;
+  });
+  return chunks.length > 0 ? chunks.join("\n\n") : "(no matching documents)";
 }
 
 /** One earlier question and the line that was spoken for it. */
@@ -353,6 +361,7 @@ export function evidenceForMarkers(
   hits: Hit[],
   pack?: RepoPack,
   material?: SpaceMaterialView,
+  promptCap = CHUNK_CAP,
 ): { evidence: Evidence[]; citations: Citation[]; cited: Hit[] } {
   const evidence: Evidence[] = [];
   const citations: Citation[] = [];
@@ -360,7 +369,7 @@ export function evidenceForMarkers(
   const seen = new Set<string>();
   // [n] numbers the chunks as the prompt showed them, after the per-file and
   // total caps, so resolve them against that same list rather than raw hits.
-  const shown = hitsForPrompt(hits);
+  const shown = hitsForPrompt(hits, promptCap);
   for (const index of citationIndexes(text)) {
     const hit = shown[index - 1];
     if (!hit) continue;

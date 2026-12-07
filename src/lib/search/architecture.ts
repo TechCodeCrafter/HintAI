@@ -288,7 +288,7 @@ export type OverviewContext = {
 };
 
 /**
- * The files Cursor opens for "what is this project": the README at the top of
+ * The files opened for "what is this project": the README at the top of
  * the loaded folder, then the architecture doc. Each spoken sentence is one
  * the file already wrote. A nested inventory that merely contains the word
  * "project" does not get a turn.

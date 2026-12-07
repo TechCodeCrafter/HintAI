@@ -9,9 +9,14 @@ function envKey(provider: ModelProvider): string | undefined {
   return process.env.XAI_API_KEY;
 }
 
+/**
+ * Prefer the host's env key so users are not asked to paste provider keys.
+ * Client keys remain a fallback for local/dev BYOK only.
+ */
 function resolveKey(provider: ModelProvider, keys?: ProviderKeys): string | undefined {
-  const fromClient = keys?.[provider]?.trim();
-  return fromClient || envKey(provider);
+  const fromEnv = envKey(provider)?.trim();
+  if (fromEnv) return fromEnv;
+  return keys?.[provider]?.trim() || undefined;
 }
 
 function providerHttpReason(provider: ModelProvider, status: number): string {

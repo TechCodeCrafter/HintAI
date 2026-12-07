@@ -1265,11 +1265,6 @@ export async function hybridRetrieve(
   // With the vector channel left out, the store is not read at all: reading a
   // space's vectors is the wait this path exists to avoid.
   const semantic = options.semantic ?? true;
-  let vectorsHeld = 0;
-  if (semantic) {
-    const { vectorCacheKey } = await import("./retrieval-scope.ts");
-    vectorsHeld = (await vectorStore.get(chunks.map((chunk) => vectorCacheKey(chunk)))).size;
-  }
   const lexicalHits = retrieve(query, chunks, limit * 2, signals);
   const { candidatesForCap, capPerFile, retrieveStructural } = await import("./hybrid.ts");
   // These two channels rank chunks, not files, so each is asked for everything
@@ -1279,14 +1274,16 @@ export async function hybridRetrieve(
   let semanticHits: Hit[] = [];
   if (!semantic) {
     llmDebug("[retrieve] semantic skipped: vectors not ready");
-  } else if (vectorsHeld > 0) {
+  } else {
     try {
+      // One vectorStore read inside semanticRetrieve (no separate size probe).
+      // Full-corpus cosine stays until an ANN shortlist can preserve
+      // semantic-only recall (Entra trust / non-lexical matches).
       semanticHits = candidatesForCap(await semanticRetrieve(query, chunks, vectorStore, chunks.length), limit * 2);
+      if (semanticHits.length === 0) llmDebug("[retrieve] semantic skipped: no embeddings");
     } catch {
       llmDebug("[retrieve] semantic skipped: embed failed");
     }
-  } else {
-    llmDebug("[retrieve] semantic skipped: no embeddings");
   }
 
   if (semanticHits.length === 0 && structuralHits.length === 0) {

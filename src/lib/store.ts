@@ -2691,7 +2691,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     const followUp = isThreadFollowUp(canonical, state.memory, { resolved });
     // Live questions still skip the explain-code classifier (that path is for
     // typed "what does this function do?" outside a meeting). They do use the
-    // assist path below: a Cursor-style explanation from retrieved passages.
+    // assist path below: a grounded explanation from retrieved passages.
     const live = Boolean(opts?.live) || state.armed || state.playing || (explicit === undefined && !typed);
     // What a question asked on purpose, outside a meeting, is after. One that
     // asks what a piece of code does is answered by a model explaining the
@@ -2702,7 +2702,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     // - For live meetings: uses allowLiveReasoning (default OFF, no UI yet)
     // The card carries the Reasoned badge either way.
     const allowReasoning = live ? state.allowLiveReasoning : state.allowTypedReasoning;
-    // Cursor-style grounded explanations in Live (and typed Ask): prefer a
+    // Grounded explanations in Live (and typed Ask): prefer a
     // model answer from the retrieved passages over a single cited line.
     const assist = !modelQuotaSpent;
     // Such a question names its code, so the function is found by name in the

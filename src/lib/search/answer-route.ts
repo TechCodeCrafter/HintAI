@@ -34,7 +34,7 @@ import { shouldTryTier2, generateReasonedAnswer } from "./general-reasoning.ts";
  * Which stage produced the Card. `explain` is a model's explanation of a
  * function read from the loaded files; `grounded` and `synthesis` are model
  * lines checked word by word against the chunks they cite; `localCard` is the
- * offline composer; `assist` is a Cursor-style explanation from cited
+ * offline composer; `assist` is a grounded explanation from cited
  * passages (wording not verified); `reasoned` is Tier 2 general reasoning
  * for questions where retrieval found no strong evidence.
  */
@@ -145,7 +145,7 @@ export type RouteSearchOpts = GenerateOpts & {
    */
   allowReasoning?: boolean;
   /**
-   * Cursor-style grounded explanations from retrieved passages. When true,
+   * Grounded explanations from retrieved passages. When true,
    * the route prefers `assistAnswer` over the localCard fast path and the
    * verbatim extract stages. Default for Live when a model can answer.
    */
@@ -450,8 +450,20 @@ async function routeStages(
     verifyMs,
   });
 
-  const localAttempt = runLocalCard(query, hits, t0, opts);
-  if (localAttempt) localCardMs = localAttempt.localCardMs;
+  // Assist owns the Live happy path: do not burn composer time before the LLM
+  // starts. Progressive measurement and non-assist / offline routes still need
+  // the composer up front for shadow timing and the fast path.
+  let localAttempt: LocalAttempt | null = null;
+  let localReady = false;
+  const ensureLocalCard = (): LocalAttempt | null => {
+    if (localReady) return localAttempt;
+    localReady = true;
+    localAttempt = runLocalCard(query, hits, t0, opts);
+    if (localAttempt) localCardMs = localAttempt.localCardMs;
+    return localAttempt;
+  };
+  const needLocalUpFront = Boolean(opts?.measureProgressive) || !opts?.assist || Boolean(opts?.localOnly);
+  if (needLocalUpFront) ensureLocalCard();
 
   const shadow = opts?.measureProgressive && localAttempt
     ? {
@@ -475,6 +487,7 @@ async function routeStages(
     });
 
   const silence = (failFast: FailFastCause | null = null): RoutedSearchAnswer => {
+    const local = ensureLocalCard();
     const latency = latencyOf(t0, retrieveMs, { llmMs, verifyMs }, routeStages());
     const why = explainSilence({
       hitCount: hits.length,
@@ -485,10 +498,10 @@ async function routeStages(
       explain: unexplained,
       // What the composer said about the hits it read. Only its silence is
       // reported; a composer that spoke was already returned as the answer.
-      local: localAttempt && !localAttempt.card.say ? localAttempt.card : null,
+      local: local && !local.card.say ? local.card : null,
       // Whether all there was to read is source code. Never claimed when the
       // composer found a line it could say: then a file does state something.
-      code: localAttempt?.card.say
+      code: local?.card.say
         ? null
         : codeOnlyOf(hits, {
             pack: opts?.pack,
@@ -518,14 +531,15 @@ async function routeStages(
   // and, crucially, when the model cannot be reached at all (no key, network
   // down): a cited answer from the files beats "API key required".
   const localFallback = () => {
-    if (!localAttempt) return null;
+    const attempt = ensureLocalCard();
+    if (!attempt) return null;
     const local = localCardRouteFromAttempt(
       query,
       t0,
       retrieveMs,
-      localAttempt,
+      attempt,
       routeStages(),
-      progressiveFor("localCard", Math.round(performance.now() - t0), localAttempt.say),
+      progressiveFor("localCard", Math.round(performance.now() - t0), attempt.say),
     );
     if (!local) return null;
     // The model never completed, so this is the composer standing in for it.
@@ -612,7 +626,7 @@ async function routeStages(
     }
   }
 
-  // Cursor-style assist: explain from the retrieved passages before the
+  // Assist path: explain from the retrieved passages before the
   // composer can answer with a single thin line (e.g. a cross-link in a doc).
   if (opts?.assist && !opts.localOnly) {
     const assistStart = performance.now();
@@ -647,18 +661,21 @@ async function routeStages(
   }
 
   // When assist is on, skip the localCard fast path — a thin cited line is
-  // not the Cursor-style answer. The composer remains the offline fallback.
-  if (!opts?.assist && localAttempt && localCardFastPathEligible(localAttempt.card, hits)) {
-    const routed = localCardRouteFromAttempt(
-      query,
-      t0,
-      retrieveMs,
-      localAttempt,
-      routeStages(),
-      progressiveFor("localCard", Math.round(performance.now() - t0), localAttempt.say),
-      !modelAsked,
-    );
-    if (routed) return routed;
+  // not the assisted explanation. The composer remains the offline fallback.
+  if (!opts?.assist) {
+    const attempt = ensureLocalCard();
+    if (attempt && localCardFastPathEligible(attempt.card, hits)) {
+      const routed = localCardRouteFromAttempt(
+        query,
+        t0,
+        retrieveMs,
+        attempt,
+        routeStages(),
+        progressiveFor("localCard", Math.round(performance.now() - t0), attempt.say),
+        !modelAsked,
+      );
+      if (routed) return routed;
+    }
   }
 
   // No model answers left today. The composer is the whole route: it speaks
