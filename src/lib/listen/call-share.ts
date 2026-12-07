@@ -25,6 +25,7 @@ import {
 } from "@/lib/listen/ring";
 import { createSileroTap, type SileroTap } from "@/lib/listen/silero";
 import { judgeUtteranceAdmission, meanSileroProb } from "@/lib/listen/utterance-admission";
+import { EMPTY_CAPTION_NOTE } from "@/lib/listen/caption-status";
 import { gateFor, observeFrame } from "@/lib/listen/vad";
 import { mark, markClip, probeOn } from "@/lib/listen/onset-probe";
 import { encodeWavFromStreamChunk, pcm16kFromFrames, wavBytesMono } from "@/lib/listen/wav";
@@ -118,6 +119,8 @@ let sampleRate = 16000;
 let running = false;
 let hasComputer = false;
 let useXai = false;
+/** Resolves once; captionAccurate waits on it so the first utterance does not miss xAI. */
+let xaiProbe: Promise<boolean> | null = null;
 let lastLevelAt = 0;
 let latestJob: { frames: Float32Array[]; lane: LaneName; vad: number } | null = null;
 let pumping = false;
@@ -184,6 +187,7 @@ function release() {
   running = false;
   hasComputer = false;
   useXai = false;
+  xaiProbe = null;
   latestJob = null;
   pumping = false;
   pumpSeq += 1;
@@ -350,6 +354,22 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
+function ensureXai(): Promise<boolean> {
+  if (useXai) return Promise.resolve(true);
+  if (!xaiProbe) {
+    xaiProbe = transcribeAvailable()
+      .then((ok) => {
+        useXai = Boolean(ok);
+        return useXai;
+      })
+      .catch(() => {
+        useXai = false;
+        return false;
+      });
+  }
+  return xaiProbe;
+}
+
 /** `lane` and `bufferedMs` are diagnostics only; transcription ignores them. */
 async function captionAccurate(
   frames: Float32Array[],
@@ -363,7 +383,7 @@ async function captionAccurate(
       wav: () => wavBytesMono(pcm16kFromFrames(frames, sampleRate), 16000),
     });
   }
-  if (useXai) {
+  if (await ensureXai()) {
     try {
       const blob = encodeWavFromStreamChunk(frames, sampleRate);
       const audio = await blobToBase64(blob);
@@ -571,11 +591,13 @@ async function transcribeSegment(
   try {
     const text = await captionAccurate(frames, { lane: name, bufferedMs, gate });
     if (!running) return;
-    if (text) ingestHeard(text, name, eventId, voiced);
-    else if (draftFrom === name) {
-      useMeetHint.getState().setLiveDraft("");
-      draftFrom = null;
+    if (text) {
+      ingestHeard(text, name, eventId, voiced);
+      return;
     }
+    // draftFrom is claimed when the "…" placeholder opens, so this clears it.
+    clearLaneDraft(name);
+    useMeetHint.getState().setAsrNote(EMPTY_CAPTION_NOTE);
   } catch {
     /* keep hearing */
   }
@@ -628,7 +650,10 @@ function createLaneFrameHandler(lane: Lane): (frame: Float32Array, playbackTime:
           playbackTime,
           preRollMs: Math.round(rollMsOf(lane)),
         });
-        if (!draftFrom) useMeetHint.getState().setLiveDraft("…", roleForLane(lane.name));
+        if (!draftFrom) {
+          draftFrom = lane.name;
+          useMeetHint.getState().setLiveDraft("…", roleForLane(lane.name));
+        }
       }
       return;
     }
@@ -870,13 +895,7 @@ export async function startHear(): Promise<void> {
           : "Mic only — no shared tab, so your mic is carrying the room. Share the call tab to keep the two apart.";
   useMeetHint.getState().setAsrNote(what);
 
-  void transcribeAvailable()
-    .then((ok) => {
-      if (running) useXai = Boolean(ok);
-    })
-    .catch(() => {
-      useXai = false;
-    });
+  void ensureXai();
 }
 
 export async function startCallShare(): Promise<void> {
