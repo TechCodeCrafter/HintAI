@@ -149,7 +149,7 @@ function MeetingDemo() {
   return (
     <article id="live-demo" className="ns-stage" aria-label="Live meeting example">
       <header className="ns-stage-bar">
-        <span className="ns-stage-title">Customer technical discovery</span>
+        <span className="ns-stage-title">Technical discovery call</span>
         <span className="ns-live-dot">Live meeting</span>
       </header>
       <div className="ns-stage-grid">
@@ -317,21 +317,21 @@ export function MeetHintLandingNorthstar() {
               they&apos;re <em>still</em> asking.
             </h1>
             <p className="ns-lede">
-              {MEETHINT_NAME} listens, searches your local files and repos, and gives a cited answer — or stays silent. No guessing.
+              {MEETHINT_NAME} listens during technical meetings, searches your repos and docs, and shows a cited answer. If your files do not support it, {MEETHINT_NAME} stays silent.
             </p>
           </div>
           <MeetingDemo />
         </section>
 
         <section id="demo" className="ns-wrap ns-section">
-          <h2>Ask a sample question.</h2>
-          <p className="ns-section-lede">Two questions have a citation in this demo pack. Anything else stays silent.</p>
+          <h2>See a cited answer.</h2>
+          <p className="ns-section-lede">Two questions in this demo pack have a source. Every other question stays silent.</p>
           <SampleAsk />
         </section>
 
         <section id="evidence" className="ns-wrap ns-section">
           <h2>No evidence. No answer.</h2>
-          <p className="ns-section-lede">{MEETHINT_CONTRACT} A passage has to be in the files, or {MEETHINT_NAME} does not answer.</p>
+          <p className="ns-section-lede">{MEETHINT_CONTRACT} {MEETHINT_NAME} answers only when a passage in your files supports it.</p>
           <div className="ns-proof">
             <article>
               <p className="ns-proof-q">Does the platform support SAML-based SSO?</p>

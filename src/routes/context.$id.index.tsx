@@ -3,7 +3,7 @@ import { ContextDetail } from "@/components/context-detail";
 
 export const Route = createFileRoute("/context/$id/")({
   head: () => ({
-    meta: [{ title: "Context — MeetHint" }],
+    meta: [{ title: "Context | MeetHint" }],
   }),
   component: ContextPage,
 });

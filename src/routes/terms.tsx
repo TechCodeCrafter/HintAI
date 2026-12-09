@@ -5,7 +5,7 @@ import { MEETHINT_DOMAIN, MEETHINT_NAME } from "@/lib/brand";
 export const Route = createFileRoute("/terms")({
   head: () => ({
     meta: [
-      { title: `Terms of Use — ${MEETHINT_NAME}` },
+      { title: `Terms of Use | ${MEETHINT_NAME}` },
       {
         name: "description",
         content: `Terms for using ${MEETHINT_NAME} at ${MEETHINT_DOMAIN}.`,

@@ -4,7 +4,7 @@ import { RequireAuth } from "@/components/require-auth";
 
 export const Route = createFileRoute("/create")({
   head: () => ({
-    meta: [{ title: "Create Knowledge Space — MeetHint" }],
+    meta: [{ title: "Create Knowledge Space | MeetHint" }],
   }),
   component: CreatePage,
 });

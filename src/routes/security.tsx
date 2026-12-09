@@ -6,7 +6,7 @@ import { MEETHINT_DOMAIN, MEETHINT_NAME } from "@/lib/brand";
 export const Route = createFileRoute("/security")({
   head: () => ({
     meta: [
-      { title: `Security — ${MEETHINT_NAME}` },
+      { title: `Security | ${MEETHINT_NAME}` },
       {
         name: "description",
         content: `Verified security practices for ${MEETHINT_NAME} at ${MEETHINT_DOMAIN}.`,
