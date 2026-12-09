@@ -97,7 +97,8 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [googleDirect, setGoogleDirect] = useState(false);
-  const [oauthReady, setOauthReady] = useState(true);
+  const [oauthReady, setOauthReady] = useState(false);
+  const [emailAuth, setEmailAuth] = useState(E2E_EMAIL_AUTH);
 
   // The login page is always light — a calm, warm desk regardless of app theme.
   useEffect(() => {
@@ -115,19 +116,37 @@ export function LoginPage() {
     let cancelled = false;
     void fetch("/api/auth/status")
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { oauthReady?: boolean; googleDirect?: boolean; reason?: string } | null) => {
-        if (cancelled || !data) return;
-        setGoogleDirect(Boolean(data.googleDirect));
-        setOauthReady(data.oauthReady !== false);
-        if (data.oauthReady) return;
-        if (data.reason === "missing-production-oauth-client") {
-          setError(
-            "Google sign-in is not configured for this domain yet. " +
-              "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel, " +
-              "or register a meethint.ai OAuth client on auth.grok.me.",
-          );
-        }
-      })
+      .then(
+        (
+          data: {
+            oauthReady?: boolean;
+            googleDirect?: boolean;
+            emailPasswordEnabled?: boolean;
+            reason?: string;
+          } | null,
+        ) => {
+          if (cancelled || !data) return;
+          setGoogleDirect(Boolean(data.googleDirect));
+          setOauthReady(data.oauthReady === true);
+          setEmailAuth(E2E_EMAIL_AUTH || Boolean(data.emailPasswordEnabled));
+          if (data.oauthReady) return;
+          if (data.reason === "missing-production-oauth-client") {
+            setError(
+              "Google sign-in is not configured for this domain yet. " +
+                "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel, " +
+                "or register a meethint.ai OAuth client on auth.grok.me.",
+            );
+            return;
+          }
+          if (data.reason === "invalid-oauth-redirect-host") {
+            setError(
+              data.emailPasswordEnabled
+                ? "Google OAuth isn’t available on this host (preview client only allows *.grok-sandbox.com). Use email below, or set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env and restart."
+                : "Google OAuth isn’t available on this host. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then restart the dev server.",
+            );
+          }
+        },
+      )
       .catch(() => undefined);
     return () => {
       cancelled = true;
@@ -256,11 +275,13 @@ export function LoginPage() {
               <p className="login2-auth-sub">Sign in to continue to MeetHint.</p>
             </div>
 
-            <div className="login2-auth-actions">{oauthButtons}</div>
+            {oauthReady ? <div className="login2-auth-actions">{oauthButtons}</div> : null}
 
-            {E2E_EMAIL_AUTH ? (
+            {emailAuth ? (
               <form className="login2-email" onSubmit={submitEmail} data-testid="login-email-form">
-                <p className="login2-email-note">Email sign-in (E2E builds only)</p>
+                <p className="login2-email-note">
+                  {oauthReady ? "Or continue with email" : "Sign in with email"}
+                </p>
                 {mode === "sign-up" ? (
                   <input
                     type="text"

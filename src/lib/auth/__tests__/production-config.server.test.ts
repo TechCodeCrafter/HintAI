@@ -50,6 +50,8 @@ test("auth disabled with database fails closed and blocks dev-user fallback", ()
 
 test("production host without oauth reports blocker", () => {
   process.env.VITE_AUTH_ENABLED = "true";
+  process.env.VERCEL = "1";
+  process.env.VERCEL_ENV = "production";
   delete process.env.GOOGLE_CLIENT_ID;
   delete process.env.GOOGLE_CLIENT_SECRET;
   delete process.env.GROK_AUTH_CLIENT_ID;
@@ -61,4 +63,32 @@ test("production host without oauth reports blocker", () => {
   const report = reportForHost("www.meethint.ai");
   assert.equal(report.oauthReady, false);
   assert.ok(report.blockers.includes("missing-production-oauth-client"));
+});
+
+test("localhost with preview client is not oauth-ready (invalid redirect URI)", () => {
+  process.env.VITE_AUTH_ENABLED = "true";
+  delete process.env.VERCEL;
+  delete process.env.VERCEL_ENV;
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  delete process.env.GROK_AUTH_CLIENT_ID;
+  delete process.env.GROK_AUTH_CLIENT_SECRET;
+
+  const report = assessProductionAuthConfig(new Request("http://localhost:3001/api/auth/status"));
+  assert.equal(report.oauthReady, false);
+  assert.equal(report.emailPasswordEnabled, true);
+  assert.ok(report.blockers.includes("invalid-oauth-redirect-host"));
+});
+
+test("grok-sandbox host may use preview oauth client", () => {
+  process.env.VITE_AUTH_ENABLED = "true";
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  delete process.env.GROK_AUTH_CLIENT_ID;
+  delete process.env.GROK_AUTH_CLIENT_SECRET;
+
+  const report = assessProductionAuthConfig(
+    new Request("https://abc.grok-sandbox.com/api/auth/status"),
+  );
+  assert.equal(report.oauthReady, true);
 });

@@ -7,6 +7,12 @@ function env(key: string): string | undefined {
   return value ? value : undefined;
 }
 
+/** Shared preview OAuth client is only valid on `*.grok-sandbox.com`. */
+function isGrokSandboxHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return h === "grok-sandbox.com" || h.endsWith(".grok-sandbox.com");
+}
+
 export type ProductionAuthConfigReport = {
   /** Client flag resolved at build/deploy (`VITE_AUTH_ENABLED !== "false"`). */
   authEnabled: boolean;
@@ -43,8 +49,11 @@ export function assessProductionAuthConfig(request: Request): ProductionAuthConf
   const grokSecretConfigured = Boolean(env("GROK_AUTH_CLIENT_SECRET"));
   const grokBrokerConfigured =
     authEnabled && !googleDirect && Boolean(grokClientId && grokSecretConfigured);
-  const authConfigured = authEnabled && (googleDirect || grokBrokerConfigured);
-  const oauthReady = googleDirect || (!onProductionHost || grokClientId !== "grok_preview");
+  const authConfigured = authEnabled && (googleDirect || grokBrokerConfigured || emailAndPasswordEnabled);
+  // grok_preview only accepts https://*.grok-sandbox.com callbacks — never localhost / meethint.ai.
+  const previewClientOk = grokClientId === "grok_preview" && isGrokSandboxHost(host);
+  const dedicatedGrokClient = grokClientId !== "grok_preview" && grokSecretConfigured;
+  const oauthReady = googleDirect || dedicatedGrokClient || previewClientOk;
   const failClosedOnMisconfig = databaseConfigured && !authConfigured;
   const devUserFallbackBlocked = authEnabled || failClosedOnMisconfig;
 
@@ -53,7 +62,11 @@ export function assessProductionAuthConfig(request: Request): ProductionAuthConf
   if (authEnabled && !authConfigured && !emailAndPasswordEnabled) {
     blockers.push("oauth-not-configured");
   }
-  if (onProductionHost && authEnabled && !oauthReady) blockers.push("missing-production-oauth-client");
+  if (authEnabled && !oauthReady) {
+    blockers.push(
+      onProductionHost ? "missing-production-oauth-client" : "invalid-oauth-redirect-host",
+    );
+  }
   if (onProductionHost && authEnabled && !databaseConfigured) blockers.push("missing-database-url");
   if (onProductionHost && authEnabled && !secretConfigured) blockers.push("missing-better-auth-secret");
   if (onProductionHost && authEnabled && !betterAuthUrlConfigured) {
