@@ -8,7 +8,7 @@ import { receiptKicker } from "@/lib/search/answer-mode";
 import { citationText, citedLineRange, isDocumentCitation, isFileCitation } from "@/lib/search/cite";
 import { useMeetHint } from "@/lib/store";
 
-export function HomeProof() {
+export function HomeProof({ onCreate }: { onCreate?: () => void }) {
   const typedQuery = useMeetHint((s) => s.typedQuery);
   const setTypedQuery = useMeetHint((s) => s.setTypedQuery);
   const search = useMeetHint((s) => s.search);
@@ -115,9 +115,15 @@ export function HomeProof() {
       ) : null}
 
       <p className="text-sm text-muted" data-testid="home-proof-hint">
-        <Link to="/create" className="text-body underline-offset-4 hover:text-fg hover:underline">
-          Create a Knowledge Space with your company material →
-        </Link>
+        {onCreate ? (
+          <button type="button" className="text-body underline-offset-4 hover:text-fg hover:underline" onClick={onCreate}>
+            Create a Knowledge Space with your company material →
+          </button>
+        ) : (
+          <Link to="/create" className="text-body underline-offset-4 hover:text-fg hover:underline">
+            Create a Knowledge Space with your company material →
+          </Link>
+        )}
       </p>
 
       {speaking ? (
