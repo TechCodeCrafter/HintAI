@@ -1,12 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  Briefcase,
-  Check,
-  GraduationCap,
-  Lightbulb,
-  Presentation,
-  Sparkles,
-} from "lucide-react";
+import { FileText, Folder, GitBranch, StickyNote, X } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { IndexSummaryNote } from "@/components/index-summary-note";
 import { activityFraction } from "@/lib/context/index-status";
@@ -24,10 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { MeetHintMark } from "@/components/meethint-mark";
 import { MetricCard } from "@/components/ui/metric-card";
-import { CONTEXT_KINDS } from "@/lib/context/kinds";
 import { getContextRepository } from "@/lib/context/service";
-import type { ContextKind } from "@/lib/context/types";
-import { cn } from "@/lib/cn";
 import type { FolderLoadOptions } from "@/lib/repo/folder";
 import { warmPhase } from "@/lib/search/readiness";
 import { citationText, isDocumentCitation, isFileCitation } from "@/lib/search/cite";
@@ -37,22 +27,13 @@ type Step = "identity" | "material" | "indexing";
 
 const OFF_TARGET = "Another Knowledge Space was opened while this one was indexing. Open this space from Knowledge Spaces and add the material there.";
 
-const KIND_ICONS: Record<ContextKind, typeof Briefcase> = {
-  work: Briefcase,
-  course: GraduationCap,
-  client: Briefcase,
-  presentation: Presentation,
-  research: Lightbulb,
-  other: Sparkles,
-};
-
 export function CreateContextFlow() {
   const navigate = useNavigate();
   const folderPicker = useFolderPicker();
   const [step, setStep] = useState<Step>("identity");
-  const [kind, setKind] = useState<ContextKind | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [showDescription, setShowDescription] = useState(false);
   const [contextId, setContextId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // True from the moment material is handed over until every part of it has
@@ -109,7 +90,7 @@ export function CreateContextFlow() {
   // The side tip follows the step, so it never repeats advice that no longer applies.
   const tip =
     step === "identity"
-      ? "Be specific with the name and description. It helps you find the right space later."
+      ? ""
       : step === "material"
         ? "Add the material you would want open during a call. You can add more later."
         : indexingFailed
@@ -134,13 +115,12 @@ export function CreateContextFlow() {
 
   async function continueToMaterial() {
     const trimmed = name.trim();
-    if (!kind || !trimmed || creating) return;
+    if (!trimmed || creating) return;
     setCreating(true);
     try {
       const id = await createNamedContext({
         name: trimmed,
         description: description.trim() || undefined,
-        kind,
       });
       setContextId(id);
       setStep("material");
@@ -286,102 +266,65 @@ export function CreateContextFlow() {
 
   return (
     <div className="onboard">
-      <aside className="onboard-side" aria-label="Setup progress">
-        <Link to="/home" className="onboard-brand">
-          <MeetHintMark decorative className="onboard-mark" />
-          MeetHint
-        </Link>
-        <p className="onboard-stepcount">Step {stepIndex} of 3</p>
-        <ol className="onboard-steps">
-          {steps.map((item) => {
-            const state = item.n < stepIndex ? "done" : item.n === stepIndex ? "current" : "upcoming";
-            return (
-              <li key={item.n} data-state={state}>
-                <span className="onboard-num" aria-hidden>
-                  {state === "done" ? <Check className="size-3.5" /> : item.n}
-                </span>
-                <span>
-                  <strong>{item.title}</strong>
-                  <small>{item.detail}</small>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-        <p className="onboard-side-note" data-testid="create-tip">
-          {tip}
-        </p>
-      </aside>
-      <main className="onboard-main">
+      <div className="onboard-card">
+        <div className="onboard-bar">
+          <Link to="/home" className="onboard-brand">
+            <MeetHintMark decorative className="onboard-mark" />
+            MeetHint
+          </Link>
+          <Link to="/home" className="onboard-close" aria-label="Close">
+            <X aria-hidden className="size-4" />
+          </Link>
+        </div>
+        <main className="onboard-main">
             {step === "identity" ? (
-              <section className="space-y-6">
+              <section className="onboard-identity">
                 <header className="onboard-head">
-                  <h1>Create a knowledge space.</h1>
-                  <p>Name the project. One Knowledge Space is enough. You can add more sources to it later.</p>
+                  <h1>Bring your knowledge.</h1>
+                  <p>Create a space for your project, company or client. MeetHint will use its sources to answer your questions.</p>
                 </header>
-                <div className="space-y-3">
-                  <p className="text-sm font-medium text-fg">What are you working with?</p>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {CONTEXT_KINDS.map((item) => {
-                      const Icon = KIND_ICONS[item.id];
-                      const selected = kind === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          data-testid={`context-type-${item.id}`}
-                          data-selected={selected ? "true" : "false"}
-                          onClick={() => setKind(item.id)}
-                          className={cn(
-                            "ds-card-interactive relative min-h-[5.5rem] p-3 text-left",
-                            selected && "border-accent bg-accent-soft",
-                          )}
-                        >
-                          {selected ? (
-                            <span className="absolute top-2.5 right-2.5 size-4 rounded-full border-2 border-accent bg-accent" aria-hidden />
-                          ) : null}
-                          <Icon aria-hidden className="mb-2 size-4 text-accent" />
-                          <p className="text-sm font-medium text-fg">{item.label}</p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="space-y-4">
-                  <label className="block space-y-2">
-                    <span className="text-xs font-medium text-muted">Name</span>
-                    <Input
-                      data-testid="context-name"
-                      value={name}
-                      onChange={(event) => setName(event.target.value)}
-                      placeholder="northstar-payments"
-                      autoComplete="off"
-                    />
-                  </label>
-                  <label className="block space-y-2">
-                    <span className="text-xs font-medium text-muted">Description (optional)</span>
+                <label className="onboard-field">
+                  <span>Space name</span>
+                  <Input
+                    data-testid="context-name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="e.g. Platform Engineering"
+                    autoComplete="off"
+                  />
+                </label>
+                {showDescription ? (
+                  <label className="onboard-field">
+                    <span>Description</span>
                     <Input
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}
-                      placeholder="Checkout recovery, exporter retries"
+                      placeholder="Optional"
                       autoComplete="off"
                     />
                   </label>
-                </div>
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    className="mh-cta"
-                    data-testid="create-context-submit"
-                    disabled={!kind || !name.trim() || creating}
-                    onClick={() => void continueToMaterial()}
-                  >
-                    {creating ? "Creating…" : "Create space →"}
+                ) : (
+                  <button type="button" className="onboard-add" onClick={() => setShowDescription(true)}>
+                    + Add description
                   </button>
-                  <Link to="/home" className="inline-flex h-11 items-center px-2 text-sm text-muted hover:text-fg">
-                    Cancel
-                  </Link>
-                </div>
+                )}
+                <p className="onboard-can">You can connect</p>
+                <ul className="onboard-caps">
+                  <li><Folder aria-hidden />Folders</li>
+                  <li><GitBranch aria-hidden />Repos</li>
+                  <li><FileText aria-hidden />Documents</li>
+                  <li><StickyNote aria-hidden />Notes</li>
+                </ul>
+                <button
+                  type="button"
+                  className="onboard-continue"
+                  data-testid="create-context-submit"
+                  disabled={!name.trim() || creating}
+                  onClick={() => void continueToMaterial()}
+                >
+                  {creating ? "Creating…" : "Continue to sources →"}
+                </button>
+                <p className="onboard-trust">Your sources remain under your control.</p>
               </section>
             ) : null}
 
@@ -389,7 +332,6 @@ export function CreateContextFlow() {
               <section className="space-y-6">
                 <header className="onboard-head">
                   <h1>Add material</h1>
-                  <p>Choose a source. You can add another after this one is indexed.</p>
                 </header>
                 <MaterialUploadPanel
                   presentation="sources"
@@ -530,10 +472,23 @@ export function CreateContextFlow() {
                 void addMaterial(files, pdfs, options);
               }}
             />
-            <p className="onboard-back">
-              <Link to="/home">Back to Knowledge Spaces</Link>
-            </p>
-      </main>
+            {step !== "identity" && tip ? (
+              <p className="onboard-side-note" data-testid="create-tip">
+                {tip}
+              </p>
+            ) : null}
+        </main>
+        <footer className="onboard-foot">
+          <div className="onboard-dots" aria-hidden>
+            {steps.map((item) => (
+              <span key={item.n} data-state={item.n < stepIndex ? "done" : item.n === stepIndex ? "current" : "upcoming"} />
+            ))}
+          </div>
+          <p className="onboard-stepcount">
+            Step {stepIndex} of 3 · {steps[stepIndex - 1].title}
+          </p>
+        </footer>
+      </div>
     </div>
   );
 }
