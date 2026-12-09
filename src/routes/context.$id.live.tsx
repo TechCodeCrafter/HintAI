@@ -3,7 +3,7 @@ import { Cockpit } from "@/components/cockpit";
 
 export const Route = createFileRoute("/context/$id/live")({
   head: () => ({
-    meta: [{ title: "Live session — MeetHint" }],
+    meta: [{ title: "Live session | MeetHint" }],
   }),
   component: LivePage,
 });

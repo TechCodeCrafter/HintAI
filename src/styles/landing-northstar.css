@@ -234,7 +234,7 @@ html[data-theme="dark"] .ns {
 }
 
 .ns-lede {
-  max-width: 520px;
+  max-width: 640px;
   margin: 20px 0 0;
   color: var(--ns-body);
   font-size: 18px;

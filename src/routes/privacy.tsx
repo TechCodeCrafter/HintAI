@@ -6,7 +6,7 @@ import { MEETHINT_MAIL_CONTACTS_VERIFIED, MEETHINT_SECURITY_EMAIL } from "@/lib/
 export const Route = createFileRoute("/privacy")({
   head: () => ({
     meta: [
-      { title: `Privacy Policy — ${MEETHINT_NAME}` },
+      { title: `Privacy Policy | ${MEETHINT_NAME}` },
       {
         name: "description",
         content: `How ${MEETHINT_NAME} handles information on ${MEETHINT_DOMAIN}.`,

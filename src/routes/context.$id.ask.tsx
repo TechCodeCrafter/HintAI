@@ -3,7 +3,7 @@ import { AskPanel } from "@/components/ask-panel";
 
 export const Route = createFileRoute("/context/$id/ask")({
   head: () => ({
-    meta: [{ title: "Ask — MeetHint" }],
+    meta: [{ title: "Ask | MeetHint" }],
   }),
   component: AskPage,
 });

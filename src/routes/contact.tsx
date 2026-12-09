@@ -10,7 +10,7 @@ import { MEETHINT_DOMAIN, MEETHINT_NAME } from "@/lib/brand";
 export const Route = createFileRoute("/contact")({
   head: () => ({
     meta: [
-      { title: `Contact — ${MEETHINT_NAME}` },
+      { title: `Contact | ${MEETHINT_NAME}` },
       {
         name: "description",
         content: `Contact and security reporting for ${MEETHINT_NAME}.`,
