@@ -854,6 +854,8 @@
   }
 
   .dash-side {
+    position: relative;
+    z-index: 2;
     display: flex;
     width: var(--dash-side-w);
     flex-shrink: 0;
@@ -1111,6 +1113,8 @@
   }
 
   .dash-main {
+    position: relative;
+    z-index: 1;
     display: flex;
     min-width: 0;
     flex: 1;
@@ -1392,8 +1396,11 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    border: 0;
     border-radius: 8px;
+    background: transparent;
     padding: 8px;
+    cursor: pointer;
   }
 
   .dash-list {
@@ -2053,6 +2060,287 @@
 
     .onboard-head h1 {
       font-size: 26px;
+    }
+  }
+
+  .space-modal {
+    --sm-canvas: #fafafc;
+    --sm-card: #ffffff;
+    --sm-ink: #14141e;
+    --sm-muted: #5c6370;
+    --sm-line: rgba(20, 20, 30, 0.1);
+    --sm-soft: #f4f1ff;
+    --sm-accent: #7047ff;
+    position: fixed;
+    z-index: 80;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    background: rgba(20, 20, 30, 0.45);
+    font-family: "Geist Variable", Geist, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  html[data-theme="dark"] .space-modal {
+    --sm-canvas: #101018;
+    --sm-card: #14141e;
+    --sm-ink: #f4f5f8;
+    --sm-muted: #a0a6b4;
+    --sm-line: rgba(255, 255, 255, 0.1);
+    --sm-soft: rgba(112, 71, 255, 0.16);
+  }
+
+  .space-modal-card {
+    width: min(100%, 640px);
+    max-height: min(860px, calc(100dvh - 48px));
+    overflow: auto;
+    border: 1px solid var(--sm-line);
+    border-radius: 20px;
+    background: var(--sm-card);
+    color: var(--sm-ink);
+    padding: 20px 22px 16px;
+  }
+
+  .space-modal-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+
+  .space-modal-mark {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--sm-soft);
+    color: var(--sm-accent);
+  }
+
+  .space-modal-mark svg,
+  .space-modal-x svg,
+  .space-modal-source > svg:first-child,
+  .space-modal-browse > svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .space-modal-x {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sm-muted);
+    cursor: pointer;
+  }
+
+  .space-modal-x:hover {
+    background: var(--sm-soft);
+    color: var(--sm-ink);
+  }
+
+  .space-modal-card h2 {
+    margin: 16px 0 0;
+    font-size: 28px;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+  }
+
+  .space-modal-lede,
+  .space-modal-connect p,
+  .space-modal-pick p,
+  .space-modal-files,
+  .space-modal-foot p {
+    margin: 6px 0 0;
+    color: var(--sm-muted);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .space-modal-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 16px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .space-modal-field input,
+  .space-modal-field textarea {
+    width: 100%;
+    border: 1px solid var(--sm-line);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--sm-ink);
+    padding: 10px 12px;
+    font: inherit;
+    font-weight: 450;
+  }
+
+  .space-modal-field textarea {
+    resize: vertical;
+    min-height: 96px;
+  }
+
+  .space-modal-add {
+    margin-top: 10px;
+    border: 0;
+    background: transparent;
+    color: var(--sm-accent);
+    padding: 0;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .space-modal-connect {
+    margin-top: 18px;
+    border-top: 1px solid var(--sm-line);
+    padding-top: 16px;
+  }
+
+  .space-modal-connect h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 650;
+  }
+
+  .space-modal-sources {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .space-modal-source,
+  .space-modal-browse {
+    display: flex;
+    width: 100%;
+    min-height: 72px;
+    align-items: center;
+    gap: 10px;
+    border: 1px solid var(--sm-line);
+    border-radius: 12px;
+    background: transparent;
+    color: var(--sm-ink);
+    padding: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .space-modal-source[aria-selected="true"] {
+    border-color: var(--sm-accent);
+    background: var(--sm-soft);
+  }
+
+  .space-modal-source strong,
+  .space-modal-browse strong,
+  .space-modal-source small,
+  .space-modal-browse small {
+    display: block;
+  }
+
+  .space-modal-source small,
+  .space-modal-browse small {
+    color: var(--sm-muted);
+    font-size: 12px;
+    font-weight: 450;
+  }
+
+  .space-modal-check {
+    margin-left: auto;
+    color: var(--sm-accent);
+  }
+
+  .space-modal-pick {
+    margin-top: 8px;
+  }
+
+  .space-modal-browse {
+    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 88px;
+    background: var(--sm-soft);
+    text-align: center;
+  }
+
+  .space-modal-browse:disabled {
+    cursor: wait;
+    opacity: 0.7;
+  }
+
+  .space-modal-pick-title {
+    margin: 0;
+    font-weight: 650;
+  }
+
+  .space-modal-files {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .space-modal-tests {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 14px;
+  }
+
+  .space-modal-warn {
+    margin: 8px 0 0;
+    color: #b42318;
+    font-size: 13px;
+  }
+
+  .space-modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 16px;
+    border-top: 1px solid var(--sm-line);
+    padding-top: 14px;
+  }
+
+  .space-modal-go {
+    min-height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--sm-accent);
+    color: #fff;
+    padding: 0 16px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .space-modal-go:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  .space-modal-go:hover:enabled {
+    background: #6238f5;
+  }
+
+  @media (max-width: 640px) {
+    .space-modal-sources {
+      grid-template-columns: 1fr;
+    }
+
+    .space-modal-foot {
+      flex-direction: column;
+      align-items: stretch;
     }
   }
 }

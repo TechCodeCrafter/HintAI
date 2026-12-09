@@ -2,6 +2,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowRight, ArrowUp, AudioLines, Folder, House, Menu, PanelLeft, Plus, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { AuthChrome } from "@/components/auth-chrome";
+import { CreateSpaceModal } from "@/components/create-space-modal";
 import { BetaPrivacyNotice } from "@/components/beta-privacy-notice";
 import { HomeProof } from "@/components/home-proof";
 import { MeetHintMark } from "@/components/meethint-mark";
@@ -31,6 +32,7 @@ export function ContextHome() {
   const [question, setQuestion] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
 
   async function reload() {
     try {
@@ -97,18 +99,54 @@ export function ContextHome() {
     });
   }
 
+  function scrollToId(id: string) {
+    const target = document.getElementById(id);
+    if (!target) return;
+    const scroller = document.scrollingElement ?? document.documentElement;
+    const top = target.getBoundingClientRect().top + scroller.scrollTop - 24;
+    scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }
+
   function focusAsk() {
     setNavOpen(false);
-    document.getElementById("ask")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    scrollToId("ask");
     const field =
       document.getElementById("dash-composer") ??
       document.querySelector<HTMLElement>('[data-testid="search-input"]');
     field?.focus();
   }
 
+  function openSpace(id: string) {
+    setSelectedId(id);
+    setNavOpen(false);
+    void navigate({ to: "/context/$id", params: { id } });
+  }
+
+  function showKnowledge() {
+    setNavOpen(false);
+    scrollToId("knowledge-spaces");
+    if (window.location.hash !== "#knowledge-spaces") {
+      void navigate({ to: "/home", hash: "knowledge-spaces", replace: true });
+    }
+  }
+
   const selected = spaces?.find((item) => item.space.id === selectedId) ?? null;
   const ready = Boolean(selected && selected.status === "ready" && spaceHasSources(selected));
   const accountLabel = user?.primaryEmail || user?.displayName?.trim() || "Personal workspace";
+
+  function openAsk() {
+    setNavOpen(false);
+    if (!selected) {
+      focusAsk();
+      return;
+    }
+    const id = selected.space.id;
+    if (selected.status === "ready" && spaceHasSources(selected)) {
+      void navigate({ to: "/context/$id/ask", params: { id } });
+      return;
+    }
+    void navigate({ to: "/context/$id", params: { id } });
+  }
 
   function submitQuestion(event: FormEvent) {
     event.preventDefault();
@@ -166,24 +204,44 @@ export function ContextHome() {
           </button>
         </div>
 
-        <Link to="/create" className="dash-new" data-testid="create-space-button" onClick={() => setNavOpen(false)}>
+        <button
+          type="button"
+          className="dash-new"
+          data-testid="create-space-button"
+          onClick={() => {
+            setNavOpen(false);
+            setCreateOpen(true);
+          }}
+        >
           <Plus aria-hidden className="size-4" />
           <span className="dash-label">New space</span>
-        </Link>
+        </button>
 
         <nav id="home-nav" className="dash-nav" aria-label="MeetHint">
-          <Link to="/home" className="dash-nav-link" aria-current="page" onClick={() => setNavOpen(false)}>
+          <Link
+            to="/home"
+            className="dash-nav-link"
+            aria-current="page"
+            onClick={(event) => {
+              setNavOpen(false);
+              if (window.location.pathname === "/home") {
+                event.preventDefault();
+                const scroller = document.scrollingElement ?? document.documentElement;
+                scroller.scrollTo({ top: 0, behavior: "smooth" });
+              }
+            }}
+          >
             <House aria-hidden className="size-4" />
             <span className="dash-label">Home</span>
           </Link>
-          <button type="button" className="dash-nav-link" onClick={focusAsk}>
+          <button type="button" className="dash-nav-link" onClick={openAsk}>
             <Sparkles aria-hidden className="size-4" />
             <span className="dash-label">Ask Hint</span>
           </button>
-          <a href="#knowledge-spaces" className="dash-nav-link" onClick={() => setNavOpen(false)}>
+          <button type="button" className="dash-nav-link" onClick={showKnowledge}>
             <Folder aria-hidden className="size-4" />
             <span className="dash-label">Knowledge</span>
-          </a>
+          </button>
         </nav>
 
         <div className="dash-side-spaces">
@@ -199,10 +257,7 @@ export function ContextHome() {
                       className="dash-side-space"
                       aria-pressed={active}
                       aria-label={`Select ${item.space.name}`}
-                      onClick={() => {
-                        setSelectedId(item.space.id);
-                        setNavOpen(false);
-                      }}
+                      onClick={() => openSpace(item.space.id)}
                     >
                       <span className="dash-dot" data-status={item.status} aria-hidden />
                       <span className="dash-label dash-ellipsis">{item.space.name}</span>
@@ -250,9 +305,9 @@ export function ContextHome() {
             Workspace <span aria-hidden>/</span> Home
           </p>
           <div className="dash-top-actions">
-            <Link to="/create" className="dash-create-mobile">
+            <button type="button" className="dash-create-mobile" onClick={() => setCreateOpen(true)}>
               New space
-            </Link>
+            </button>
             <button type="button" className="dash-icon-btn" aria-label="Focus the question field" onClick={focusAsk}>
               <Search aria-hidden className="size-4" />
             </button>
@@ -269,7 +324,7 @@ export function ContextHome() {
           </div>
 
           <section className="dash-actions" aria-label="Primary actions">
-            <GoLiveCard space={selected} />
+            <GoLiveCard space={selected} onCreate={() => setCreateOpen(true)} />
             <AskCard space={selected} onSample={focusAsk} />
           </section>
 
@@ -280,7 +335,7 @@ export function ContextHome() {
                 <p className="dash-proof-note">
                   These questions use the built-in demo. Create a Knowledge Space to search your own files.
                 </p>
-                <HomeProof />
+                <HomeProof onCreate={() => setCreateOpen(true)} />
               </div>
             ) : selected ? (
               <form className="dash-composer" onSubmit={submitQuestion}>
@@ -343,9 +398,9 @@ export function ContextHome() {
           <section id="knowledge-spaces" className="dash-spaces scroll-mt-24">
             <div className="dash-section-head">
               <h2>Your Knowledge Spaces</h2>
-              <Link to="/create" className="dash-quiet-link">
+              <button type="button" className="dash-quiet-link" onClick={() => setCreateOpen(true)}>
                 New space <ArrowRight aria-hidden className="size-3.5" />
-              </Link>
+              </button>
             </div>
 
             {spaces && spaces.length > 0 ? (
@@ -386,10 +441,10 @@ export function ContextHome() {
               <div className="dash-empty" data-testid="space-list-empty">
                 <p className="dash-empty-title">No Knowledge Spaces yet</p>
                 <p>{NO_SPACES_LINE}</p>
-                <Link to="/create" className="dash-new dash-new-inline" data-testid="create-space-empty">
+                <button type="button" className="dash-new dash-new-inline" data-testid="create-space-empty" onClick={() => setCreateOpen(true)}>
                   <Plus aria-hidden className="size-4" />
                   Create a Knowledge Space
-                </Link>
+                </button>
               </div>
             ) : (
               <p className="dash-waiting">Loading Knowledge Spaces…</p>
@@ -399,20 +454,21 @@ export function ContextHome() {
           <BetaPrivacyNotice />
         </main>
       </div>
+      <CreateSpaceModal open={createOpen} onClose={() => setCreateOpen(false)} />
     </div>
   );
 }
 
-function GoLiveCard({ space }: { space: SpaceSummary | null }) {
+function GoLiveCard({ space, onCreate }: { space: SpaceSummary | null; onCreate: () => void }) {
   if (!space) {
     return (
       <article className="dash-card dash-card-dark">
         <AudioLines aria-hidden className="size-5" />
         <h2>Go live</h2>
         <p>Create a Knowledge Space first. Live cites that material during a meeting, or stays silent.</p>
-        <Link to="/create" className="dash-card-btn">
+        <button type="button" className="dash-card-btn" onClick={onCreate}>
           Create a space <ArrowRight aria-hidden className="size-4" />
-        </Link>
+        </button>
       </article>
     );
   }

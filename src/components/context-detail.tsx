@@ -8,6 +8,7 @@ import {
   type AddOutcome,
 } from "@/components/add-material-outcome";
 import { ContextShell } from "@/components/context-shell";
+import { IndexSummaryNote } from "@/components/index-summary-note";
 import { MaterialUploadPanel } from "@/components/material-upload-panel";
 import { FolderPickerFields } from "@/components/review-pack-dialog";
 import { useFolderPicker } from "@/components/use-folder-picker";
@@ -100,6 +101,9 @@ export function ContextDetail({ id }: { id: string }) {
   const attachFolderToContext = useMeetHint((s) => s.attachFolderToContext);
   const addPdfFiles = useMeetHint((s) => s.addPdfFiles);
   const deleteStoredContext = useMeetHint((s) => s.deleteStoredContext);
+  const activeContextId = useMeetHint((s) => s.activeContextId);
+  const loadingFolder = useMeetHint((s) => s.loadingFolder);
+  const folderError = useMeetHint((s) => s.folderError);
   const primaryContextId = space?.primaryContextId ?? id;
   const sourceRows = useMemo(() => rowsFromSources(sources), [sources]);
   const totalFiles = useMemo(
@@ -235,7 +239,7 @@ export function ContextDetail({ id }: { id: string }) {
   useEffect(() => {
     if (!vaultReady) return;
     void load();
-  }, [id, vaultReady]);
+  }, [id, vaultReady, loadingFolder]);
 
   if (missing) {
     return (
@@ -258,8 +262,10 @@ export function ContextDetail({ id }: { id: string }) {
     );
   }
 
+  const liveHere = activeContextId === space.id || activeContextId === id;
+  const liveStatus = liveHere && loadingFolder ? "indexing" : status;
   const statusVariant =
-    status === "ready" ? "ready" : status === "indexing" ? "indexing" : "error";
+    liveStatus === "ready" ? "ready" : liveStatus === "indexing" ? "indexing" : "error";
 
   return (
     <ContextShell wide>
@@ -275,10 +281,17 @@ export function ContextDetail({ id }: { id: string }) {
           }
           actions={
             <Badge variant={statusVariant} dot>
-              {spaceStatusLabel(status)}
+              {spaceStatusLabel(liveStatus)}
             </Badge>
           }
         />
+
+        {liveHere && loadingFolder ? <IndexSummaryNote /> : null}
+        {liveHere && !loadingFolder && folderError ? (
+          <p className="text-sm text-warn" role="alert">
+            {folderError}
+          </p>
+        ) : null}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Link
@@ -351,13 +364,13 @@ export function ContextDetail({ id }: { id: string }) {
           <MetricCard label="Data sources" value={sourceRows.length} detail={formatSpaceCounts(counts)} />
           <MetricCard
             label="Status"
-            value={spaceStatusLabel(status)}
+            value={spaceStatusLabel(liveStatus)}
             detail={
-              status === "ready"
+              liveStatus === "ready"
                 ? sourceRows.length > 0
                   ? "All sources indexed"
                   : "Nothing indexed yet"
-                : status === "indexing"
+                : liveStatus === "indexing"
                   ? "Indexing in progress"
                   : "Some material could not be indexed"
             }
