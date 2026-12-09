@@ -1,27 +1,30 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowRight, ArrowUp, AudioLines, Folder, House, Menu, PanelLeft, Plus, Search, Sparkles, X } from "lucide-react";
+import { ArrowRight, ArrowUp, AudioLines, Folder, Menu, Plus, Search, Sparkles } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { AuthChrome } from "@/components/auth-chrome";
-import { CreateSpaceModal } from "@/components/create-space-modal";
 import { BetaPrivacyNotice } from "@/components/beta-privacy-notice";
+import { DashFrame, useDashNav, useOpenCreateSpace, useSidebarSpace } from "@/components/dash-frame";
 import { HomeProof } from "@/components/home-proof";
-import { MeetHintMark } from "@/components/meethint-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { NO_SPACES_LINE } from "@/lib/product-loop";
 import { formatSpaceCounts, spaceHasSources, spaceStatusLabel } from "@/lib/context/kinds";
 import { migrateLegacyPack, readSavedPack } from "@/lib/context/migration";
 import { listSpaceSummaries, type SpaceSummary } from "@/lib/context/service";
 import { useAccountVaultReady } from "@/lib/auth/account-session";
-import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useMeetHint } from "@/lib/store";
 
-const SIDEBAR_KEY = "meethint.home.sidebar";
 const PENDING_QUESTION_KEY = "meethint.pendingQuestion";
 
 export function ContextHome() {
+  return (
+    <DashFrame>
+      <HomeMain />
+    </DashFrame>
+  );
+}
+
+function HomeMain() {
   const navigate = useNavigate();
   const { ready: vaultReady, accountId } = useAccountVaultReady();
-  const { user } = useCurrentUserState();
   const spaceCatalogEpoch = useMeetHint((s) => s.spaceCatalogEpoch);
   const locationHash = useRouterState({ select: (s) => s.location.hash });
   const [spaces, setSpaces] = useState<SpaceSummary[] | null>(null);
@@ -30,10 +33,9 @@ export function ContextHome() {
   const [migrating, setMigrating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
-  const [collapsed, setCollapsed] = useState(false);
-  const [navOpen, setNavOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [navSection, setNavSection] = useState<"home" | "knowledge">("home");
+  const { navOpen, setNavOpen } = useDashNav();
+  const openCreate = useOpenCreateSpace();
+  const setSidebarSpace = useSidebarSpace();
 
   async function reload() {
     try {
@@ -57,12 +59,8 @@ export function ContextHome() {
   }, [vaultReady, accountId, spaceCatalogEpoch]);
 
   useEffect(() => {
-    try {
-      setCollapsed(localStorage.getItem(SIDEBAR_KEY) === "collapsed");
-    } catch {
-      /* preference only */
-    }
-  }, []);
+    setSidebarSpace(selectedId);
+  }, [selectedId, setSidebarSpace]);
 
   useEffect(() => {
     const hash = locationHash.replace(/^#/, "");
@@ -88,69 +86,20 @@ export function ContextHome() {
     }
   }
 
-  function toggleCollapsed() {
-    setCollapsed((current) => {
-      const next = !current;
-      try {
-        localStorage.setItem(SIDEBAR_KEY, next ? "collapsed" : "open");
-      } catch {
-        /* preference only */
-      }
-      return next;
-    });
-  }
-
   function reveal(id: string) {
     document.getElementById(id)?.scrollIntoView({ block: "start" });
   }
 
-  function goHome() {
-    setNavOpen(false);
-    setNavSection("home");
-    if (window.location.pathname !== "/home" || window.location.hash) {
-      void navigate({ to: "/home" });
-    }
-    reveal("dash-content");
-    window.scrollTo(0, 0);
-  }
-
-  function showKnowledge() {
-    setNavOpen(false);
-    setNavSection("knowledge");
-    reveal("knowledge-spaces");
-    const next = `${window.location.pathname}#knowledge-spaces`;
-    if (`${window.location.pathname}${window.location.hash}` !== next) {
-      window.history.replaceState(window.history.state, "", next);
-    }
-  }
-
   const selected = spaces?.find((item) => item.space.id === selectedId) ?? null;
   const ready = Boolean(selected && selected.status === "ready" && spaceHasSources(selected));
-  const accountLabel = user?.primaryEmail || user?.displayName?.trim() || "Personal workspace";
 
   function focusAsk() {
     setNavOpen(false);
-    setNavSection("home");
     reveal("ask");
     const field =
       document.getElementById("dash-composer") ??
       document.querySelector<HTMLElement>('[data-testid="search-input"]');
     field?.focus();
-  }
-
-  function openSpace(id: string) {
-    setSelectedId(id);
-    setNavOpen(false);
-    void navigate({ to: "/context/$id", params: { id } });
-  }
-
-  function openAsk() {
-    setNavOpen(false);
-    if (!selected) {
-      setCreateOpen(true);
-      return;
-    }
-    void navigate({ to: "/context/$id/ask", params: { id: selected.space.id } });
   }
 
   function submitQuestion(event: FormEvent) {
@@ -184,105 +133,7 @@ export function ContextHome() {
             : "Your knowledge, ready for your next conversation.";
 
   return (
-    <div className={navOpen ? "dash is-nav-open" : "dash"}>
-      <a className="dash-skip" href="#dash-content">
-        Skip to content
-      </a>
-      <aside className="dash-side" data-collapsed={collapsed ? "true" : "false"} aria-label="Primary">
-        <div className="dash-side-top">
-          <Link to="/home" className="dash-brand" onClick={() => setNavOpen(false)}>
-            <MeetHintMark decorative className="dash-mark" />
-            <span className="dash-label">MeetHint</span>
-          </Link>
-          <button
-            type="button"
-            className="dash-icon-btn dash-collapse"
-            aria-expanded={!collapsed}
-            aria-controls="home-nav"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            onClick={toggleCollapsed}
-          >
-            <PanelLeft aria-hidden className="size-4" />
-          </button>
-          <button type="button" className="dash-icon-btn dash-drawer-close" aria-label="Close menu" onClick={() => setNavOpen(false)}>
-            <X aria-hidden className="size-4" />
-          </button>
-        </div>
-
-        <button
-          type="button"
-          className="dash-new"
-          data-testid="create-space-button"
-          onClick={() => {
-            setNavOpen(false);
-            setCreateOpen(true);
-          }}
-        >
-          <Plus aria-hidden className="size-4" />
-          <span className="dash-label">New space</span>
-        </button>
-
-        <nav id="home-nav" className="dash-nav" aria-label="MeetHint">
-          <button type="button" className="dash-nav-link" aria-current={navSection === "home" ? "page" : undefined} onClick={goHome}>
-            <House aria-hidden className="size-4" />
-            <span className="dash-label">Home</span>
-          </button>
-          <button type="button" className="dash-nav-link" onClick={openAsk}>
-            <Sparkles aria-hidden className="size-4" />
-            <span className="dash-label">Ask Hint</span>
-          </button>
-          <button type="button" className="dash-nav-link" aria-current={navSection === "knowledge" ? "page" : undefined} onClick={showKnowledge}>
-            <Folder aria-hidden className="size-4" />
-            <span className="dash-label">Knowledge</span>
-          </button>
-        </nav>
-
-        <div className="dash-side-spaces">
-          <p className="dash-kicker dash-label">Knowledge Spaces</p>
-          {spaces && spaces.length > 0 ? (
-            <ul className="dash-side-list">
-              {spaces.map((item) => {
-                const active = item.space.id === selected?.space.id;
-                return (
-                  <li key={item.space.id}>
-                    <button
-                      type="button"
-                      className="dash-side-space"
-                      aria-pressed={active}
-                      aria-label={`Select ${item.space.name}`}
-                      onClick={() => openSpace(item.space.id)}
-                    >
-                      <span className="dash-dot" data-status={item.status} aria-hidden />
-                      <span className="dash-label dash-ellipsis">{item.space.name}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="dash-side-empty dash-label">{spaces ? "None yet" : "Loading"}</p>
-          )}
-        </div>
-
-        <div className="dash-side-foot">
-          <a href="/privacy" className="dash-nav-link">
-            <span className="dash-label">Privacy</span>
-          </a>
-          <div className="dash-account">
-            <AuthChrome />
-            <div className="dash-account-copy dash-label">
-              <p className="dash-ellipsis">{accountLabel}</p>
-              <p className="dash-account-meta">Private beta</p>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      {navOpen ? (
-        <button type="button" className="dash-scrim" aria-label="Close menu" onClick={() => setNavOpen(false)} />
-      ) : null}
-
-      <div className="dash-main">
+    <>
         <header className="dash-top">
           <button
             type="button"
@@ -298,7 +149,7 @@ export function ContextHome() {
             Workspace <span aria-hidden>/</span> Home
           </p>
           <div className="dash-top-actions">
-            <button type="button" className="dash-create-mobile" onClick={() => setCreateOpen(true)}>
+            <button type="button" className="dash-create-mobile" onClick={() => openCreate()}>
               New space
             </button>
             <button type="button" className="dash-icon-btn" aria-label="Focus the question field" onClick={focusAsk}>
@@ -317,7 +168,7 @@ export function ContextHome() {
           </div>
 
           <section className="dash-actions" aria-label="Primary actions">
-            <GoLiveCard space={selected} onCreate={() => setCreateOpen(true)} />
+            <GoLiveCard space={selected} onCreate={() => openCreate()} />
             <AskCard space={selected} onSample={focusAsk} />
           </section>
 
@@ -328,7 +179,7 @@ export function ContextHome() {
                 <p className="dash-proof-note">
                   These questions use the built-in demo. Create a Knowledge Space to search your own files.
                 </p>
-                <HomeProof onCreate={() => setCreateOpen(true)} />
+                <HomeProof onCreate={() => openCreate()} />
               </div>
             ) : selected ? (
               <form className="dash-composer" onSubmit={submitQuestion}>
@@ -391,7 +242,7 @@ export function ContextHome() {
           <section id="knowledge-spaces" className="dash-spaces scroll-mt-24">
             <div className="dash-section-head">
               <h2>Your Knowledge Spaces</h2>
-              <button type="button" className="dash-quiet-link" onClick={() => setCreateOpen(true)}>
+              <button type="button" className="dash-quiet-link" onClick={() => openCreate()}>
                 New space <ArrowRight aria-hidden className="size-3.5" />
               </button>
             </div>
@@ -408,9 +259,9 @@ export function ContextHome() {
                         </Link>
                         <p>{formatSpaceCounts(item)}</p>
                       </div>
-                      <p className="dash-status" data-status={item.status}>
-                        <span className="dash-dot" data-status={item.status} aria-hidden />
-                        {spaceStatusLabel(item.status)}
+                      <p className="dash-status" data-status={spaceHasSources(item) ? item.status : "empty"}>
+                        <span className="dash-dot" data-status={spaceHasSources(item) ? item.status : "empty"} aria-hidden />
+                        {spaceHasSources(item) || item.status === "error" ? spaceStatusLabel(item.status) : "No sources"}
                       </p>
                       <div className="dash-row-actions">
                         <Link to="/context/$id/ask" params={{ id: item.space.id }}>
@@ -434,7 +285,7 @@ export function ContextHome() {
               <div className="dash-empty" data-testid="space-list-empty">
                 <p className="dash-empty-title">No Knowledge Spaces yet</p>
                 <p>{NO_SPACES_LINE}</p>
-                <button type="button" className="dash-new dash-new-inline" data-testid="create-space-empty" onClick={() => setCreateOpen(true)}>
+                <button type="button" className="dash-new dash-new-inline" data-testid="create-space-empty" onClick={() => openCreate()}>
                   <Plus aria-hidden className="size-4" />
                   Create a Knowledge Space
                 </button>
@@ -446,9 +297,7 @@ export function ContextHome() {
 
           <BetaPrivacyNotice />
         </main>
-      </div>
-      <CreateSpaceModal open={createOpen} onClose={() => setCreateOpen(false)} />
-    </div>
+    </>
   );
 }
 

@@ -100,6 +100,14 @@ export function createMemoryRepository(): MemoryRepository {
       return record;
     },
 
+    async patchSpace(spaceId, patch) {
+      const existing = spaces.get(spaceId);
+      if (!existing) throw new Error(`Space ${spaceId} not found`);
+      const updated = { ...existing, name: patch.name, updatedAt: Date.now() };
+      spaces.set(spaceId, updated);
+      return updated;
+    },
+
     async patchSpaceSettings(spaceId, settings) {
       const existing = spaces.get(spaceId);
       if (!existing) throw new Error(`Space ${spaceId} not found`);

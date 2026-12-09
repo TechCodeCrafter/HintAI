@@ -123,7 +123,7 @@ export type FileCitation = {
   evidenceId?: string;
   /** Stable ingest unit — required for multi-source spaces. */
   sourceId?: string;
-  sourceType?: "repo" | "pdf" | "file";
+  sourceType?: "repo" | "pdf" | "file" | "meeting" | "diagram";
   displayName?: string;
   contextId?: string;
   contentHash?: string;

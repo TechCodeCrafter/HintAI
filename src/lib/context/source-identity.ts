@@ -1,7 +1,7 @@
 import { defaultWorkspaceId } from "../auth/workspace.ts";
 import { normalizePath } from "./storage/schema.ts";
 
-export type SourceType = "repo" | "pdf" | "file";
+export type SourceType = "repo" | "pdf" | "file" | "meeting" | "diagram";
 
 /** Stable ingest-unit metadata shared by repo bundles and documents. */
 export type SourceIdentityFields = {

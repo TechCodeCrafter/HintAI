@@ -75,6 +75,13 @@ export const RETRIEVAL_WEIGHTS = {
    * Only present when the loaded folder had a readable `.git`.
    */
   recentCommit: 1.0,
+  /**
+   * A meeting summary that overlaps the question, above the transcript of the
+   * same meeting. Scaled by how much of the question the summary covers, so a
+   * summary that does not match scores nothing. Under a symbol definition, so
+   * code the question names still outranks a note that mentions it.
+   */
+  meetingSummary: 2,
   /** Query phrase appears verbatim in the chunk. */
   exactPhrase: 3.0,
   apiShapePath: 3.4,

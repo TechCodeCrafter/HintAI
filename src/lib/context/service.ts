@@ -169,9 +169,12 @@ export async function listSpaceSummaries(
     const contexts = await Promise.all(
       space.memberContextIds.map((contextId) => repo.getContext(contextId)),
     );
+    const sourceCount = sources.length;
+    // A new space is stored as "indexing" before any file exists. That flag is
+    // not an active job, so an empty space stays ready until material arrives.
     const status = contexts.some((row) => row?.status === "error")
       ? "error"
-      : contexts.some((row) => row?.status === "indexing")
+      : contexts.some((row) => row?.status === "indexing") && sourceCount > 0
         ? "indexing"
         : "ready";
     summaries.push({

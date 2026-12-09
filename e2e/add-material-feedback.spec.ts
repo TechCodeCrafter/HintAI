@@ -37,7 +37,7 @@ async function spaceWithOneSource(page: Page, name: string) {
   await page.goto("/home");
   await page.getByRole("link", { name }).click();
   await expect(page.getByTestId("space-detail")).toBeVisible();
-  await expect(page.getByTestId("space-source-list").locator("tr")).toHaveCount(1, { timeout: 30000 });
+  await expect(page.getByTestId("space-source-list").locator("[data-source-row]")).toHaveCount(1, { timeout: 30000 });
 }
 
 async function addOnDetail(page: Page, files: (typeof GOOD)[]) {
@@ -56,14 +56,14 @@ test("space detail: unreadable selection reports failure and keeps existing sour
   await expect(notice).toContainText("Nothing was added.");
   await expect(notice).toContainText("Your existing material is unchanged.");
   await expect(notice).not.toContainText("Material added");
-  await expect(page.getByTestId("space-source-list").locator("tr")).toHaveCount(1);
+  await expect(page.getByTestId("space-source-list").locator("[data-source-row]")).toHaveCount(1);
   await expect(page.getByTestId("start-live")).toBeVisible();
 
   await addOnDetail(page, [SECOND]);
   await expect(notice).toHaveAttribute("data-tone", "ok", { timeout: 30000 });
   await expect(notice).toContainText("Material added.");
   // Each add is its own repo bundle, so the first source is still listed.
-  await expect(page.getByTestId("space-source-list").locator("tr")).toHaveCount(2);
+  await expect(page.getByTestId("space-source-list").locator("[data-source-row]")).toHaveCount(2);
 });
 
 test("space detail: mixed selection with an unreadable file and a good file reports both", async ({ page }) => {
@@ -79,7 +79,7 @@ test("space detail: mixed selection with an unreadable file and a good file repo
   await expect(notice).toContainText("Some material was added.");
   await expect(notice).toContainText("Skipped 1");
   await expect(notice).not.toContainText("Could not save");
-  await expect(page.getByTestId("space-source-list").locator("tr")).toHaveCount(2);
+  await expect(page.getByTestId("space-source-list").locator("[data-source-row]")).toHaveCount(2);
   await expect(page.getByTestId("space-source-list")).toContainText("billing.ts");
 });
 
