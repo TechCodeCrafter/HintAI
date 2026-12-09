@@ -85,15 +85,13 @@ export async function fillControlledInput(locator: Locator, value: string) {
 export async function fillCreateContextIdentity(
   page: Page,
   name: string,
-  kind = "work",
+  _kind = "work",
 ) {
-  const kindButton = page.getByTestId(`context-type-${kind}`);
+  void _kind;
   const nameInput = page.getByTestId("context-name");
   const submit = page.getByTestId("create-context-submit");
-  await expect(kindButton).toBeVisible();
+  await expect(nameInput).toBeVisible();
   await expect(async () => {
-    await kindButton.click();
-    await expect(kindButton).toHaveClass(/border-accent/);
     await fillControlledInput(nameInput, name);
     await expect(submit).toBeEnabled();
   }).toPass({ timeout: 15000 });

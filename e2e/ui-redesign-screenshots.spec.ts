@@ -31,7 +31,7 @@ test.describe("UI redesign screenshots", () => {
     await page.screenshot({ path: `${OUT}/home.png`, fullPage: true });
 
     await page.goto("/create");
-    await expect(page.getByRole("heading", { name: "Create a knowledge space." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bring your knowledge." })).toBeVisible();
     await page.screenshot({ path: `${OUT}/create.png`, fullPage: true });
 
     await fillCreateContextIdentity(page, "Screenshot Space");

@@ -91,10 +91,8 @@ export function smokeSpaceName() {
 }
 
 export async function fillCreateContextIdentity(page: Page, name: string) {
-  const kindButton = page.getByTestId("context-type-work");
   const nameInput = page.getByTestId("context-name");
   const submit = page.getByTestId("create-context-submit");
-  await kindButton.click();
   await nameInput.fill(name);
   await expect(submit).toBeEnabled({ timeout: 15_000 });
   await submit.click();
