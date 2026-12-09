@@ -20,6 +20,8 @@ type MaterialUploadPanelProps = {
   /** `capped` means the drop was larger than one scan reads, so part of it is missing. */
   onFolderDrop?: (files: File[], detail: { capped: boolean; skipLabels: string[]; skippedFiles: SkippedFile[] }) => void;
   testId?: string;
+  /** Setup lists the real source actions. The default is the shared dropzone. */
+  presentation?: "dropzone" | "sources";
 };
 
 export function MaterialUploadPanel({
@@ -31,6 +33,7 @@ export function MaterialUploadPanel({
   onAdd,
   onFolderDrop,
   testId = "material-upload",
+  presentation = "dropzone",
 }: MaterialUploadPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -57,37 +60,70 @@ export function MaterialUploadPanel({
     });
   }
 
+  const fileButton = (
+    <button
+      type="button"
+      data-testid="upload-files-button"
+      disabled={disabled || folderReading}
+      onClick={() => inputRef.current?.click()}
+    >
+      <Upload aria-hidden className="size-4" />
+      <span>
+        <strong>Documents and notes</strong>
+        <small>PDF, Word, Excel, PowerPoint, code, markdown, and text.</small>
+      </span>
+    </button>
+  );
+  const folderButton = (
+    <button type="button" data-testid="upload-folder-button" disabled={disabled || folderReading} onClick={onFolderClick}>
+      <FolderOpen aria-hidden className="size-4" />
+      <span>
+        <strong>Local folder</strong>
+        <small>A project or codebase on this device. Clone a GitHub repo first, then choose that folder.</small>
+      </span>
+    </button>
+  );
+
   return (
     <div className="space-y-3" data-testid={testId}>
       <div
-        className="grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]"
+        className={presentation === "sources" ? "onboard-sources" : "grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]"}
         onDragOver={(event) => {
           event.preventDefault();
         }}
         onDrop={onDrop}
       >
-        <DropzoneCard
-          icon={<Upload aria-hidden />}
-          title="Add files"
-          description="Drop files here or click to browse"
-          footer="PDF, Word, Excel, PowerPoint, code, markdown, and text"
-          disabled={disabled || folderReading}
-          testId="upload-files-button"
-          onClick={() => inputRef.current?.click()}
-        />
-        <DropzoneCard
-          icon={<FolderOpen aria-hidden />}
-          title="Add local folder"
-          description="Choose a project folder on this device"
-          footer="Remote Git URLs are not supported in beta"
-          disabled={disabled || folderReading}
-          testId="upload-folder-button"
-          onClick={onFolderClick}
-        />
+        {presentation === "sources" ? (
+          <>
+            {folderButton}
+            {fileButton}
+          </>
+        ) : (
+          <>
+            <DropzoneCard
+              icon={<Upload aria-hidden />}
+              title="Add files"
+              description="Drop files here or click to browse"
+              footer="PDF, Word, Excel, PowerPoint, code, markdown, and text"
+              disabled={disabled || folderReading}
+              testId="upload-files-button"
+              onClick={() => inputRef.current?.click()}
+            />
+            <DropzoneCard
+              icon={<FolderOpen aria-hidden />}
+              title="Add local folder"
+              description="Choose a project folder on this device"
+              footer="Remote Git URLs are not supported in beta"
+              disabled={disabled || folderReading}
+              testId="upload-folder-button"
+              onClick={onFolderClick}
+            />
+          </>
+        )}
       </div>
       <p className="text-xs text-muted">
-        One upload area handles every file type. PDFs are indexed separately from code and office docs. To use a GitHub
-        repo, clone it locally first, then choose the folder.
+        You can add more than one source to this Knowledge Space. PDFs are indexed separately from code and office
+        docs. Remote Git URLs are not supported.
       </p>
       <input
         ref={inputRef}

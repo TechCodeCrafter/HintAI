@@ -7,12 +7,14 @@ export function MetricCard({
   detail,
   icon,
   className,
+  valueClassName,
 }: {
   label: string;
   value: string | number;
   detail?: string;
   icon?: ReactNode;
   className?: string;
+  valueClassName?: string;
 }) {
   return (
     <div className={cn("ds-surface space-y-1 p-4", className)}>
@@ -20,7 +22,7 @@ export function MetricCard({
         <p className="ds-caption font-medium uppercase tracking-wider">{label}</p>
         {icon ? <span className="text-muted [&_svg]:size-4">{icon}</span> : null}
       </div>
-      <p className="text-2xl font-semibold tabular-nums tracking-tight text-fg">{value}</p>
+      <p className={cn("text-2xl font-semibold tabular-nums tracking-tight text-fg", valueClassName)}>{value}</p>
       {detail ? <p className="ds-caption">{detail}</p> : null}
     </div>
   );

@@ -69,6 +69,24 @@ export function AskPanel({ spaceId }: { spaceId: string }) {
 
   useEffect(() => {
     if (!ready) return;
+    const raw = sessionStorage.getItem("meethint.pendingQuestion");
+    if (!raw) return;
+    let pending: { spaceId?: string; text?: string } | null = null;
+    try {
+      pending = JSON.parse(raw) as { spaceId?: string; text?: string };
+    } catch {
+      sessionStorage.removeItem("meethint.pendingQuestion");
+      return;
+    }
+    if (pending?.spaceId !== spaceId || !pending.text?.trim()) return;
+    sessionStorage.removeItem("meethint.pendingQuestion");
+    const text = pending.text.trim();
+    setQuery(text);
+    void useMeetHint.getState().search(text);
+  }, [ready, spaceId]);
+
+  useEffect(() => {
+    if (!ready) return;
     recordBetaEventOnce("FIRST_ASK", {
       workspaceId: currentWorkspaceId() ?? defaultWorkspaceId(),
       spaceId,

@@ -1,16 +1,13 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
-  BookOpen,
   Briefcase,
+  Check,
   GraduationCap,
   Lightbulb,
-  Lock,
   Presentation,
   Sparkles,
-  Zap,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
-import { ContextShell } from "@/components/context-shell";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { IndexSummaryNote } from "@/components/index-summary-note";
 import { activityFraction } from "@/lib/context/index-status";
 import { FolderPickerFields } from "@/components/review-pack-dialog";
@@ -25,14 +22,15 @@ import {
   type SourceMark,
 } from "@/components/add-material-outcome";
 import { Input } from "@/components/ui/input";
+import { MeetHintMark } from "@/components/meethint-mark";
 import { MetricCard } from "@/components/ui/metric-card";
-import { PageHeader } from "@/components/ui/page-header";
 import { CONTEXT_KINDS } from "@/lib/context/kinds";
 import { getContextRepository } from "@/lib/context/service";
 import type { ContextKind } from "@/lib/context/types";
 import { cn } from "@/lib/cn";
 import type { FolderLoadOptions } from "@/lib/repo/folder";
 import { warmPhase } from "@/lib/search/readiness";
+import { citationText, isDocumentCitation, isFileCitation } from "@/lib/search/cite";
 import { useMeetHint } from "@/lib/store";
 
 type Step = "identity" | "material" | "indexing";
@@ -77,7 +75,10 @@ export function CreateContextFlow() {
   const contextError = useMeetHint((s) => s.contextError);
   const sources = useMeetHint((s) => s.sources);
   const chunks = useMeetHint((s) => s.chunks);
+  const card = useMeetHint((s) => s.card);
+  const searching = useMeetHint((s) => s.searching);
   const activeContextId = useMeetHint((s) => s.activeContextId);
+  const [probe, setProbe] = useState("");
 
   // "booting" is the store's initial state and only the cockpit runs boot(),
   // so a fresh account would sit on it forever. Only real work blocks uploads.
@@ -124,17 +125,12 @@ export function CreateContextFlow() {
   const progress = indexingDone
     ? 100
     : view === "ready"
-      ? // Indexed, and search is being warmed for it: the bar holds near the end.
-        99
+      ? 99
       : measured !== null
-      ? Math.min(99, Math.round(measured * 100))
-      : ingestProgress && ingestProgress.total > 0
-      ? Math.min(99, Math.round((ingestProgress.current / ingestProgress.total) * 100))
-      : working
-        ? indexActivity
-          ? 55
-          : 0
-        : 8;
+        ? Math.min(99, Math.round(measured * 100))
+        : ingestProgress && ingestProgress.total > 0
+          ? Math.min(99, Math.round((ingestProgress.current / ingestProgress.total) * 100))
+          : null;
 
   async function continueToMaterial() {
     const trimmed = name.trim();
@@ -271,18 +267,58 @@ export function CreateContextFlow() {
     setStep("material");
   }
 
+  const stepIndex = step === "identity" ? 1 : step === "material" ? 2 : 3;
+  const cite = card?.citations?.[0];
+  const citePath = cite ? (isFileCitation(cite) || isDocumentCitation(cite) ? cite.path : citationText(cite)) : null;
+
+  function askFirst(event: FormEvent) {
+    event.preventDefault();
+    const text = probe.trim();
+    if (!text || searching || !indexingDone) return;
+    void useMeetHint.getState().search(text);
+  }
+
+  const steps = [
+    { n: 1, title: "Create space", detail: "Name the project" },
+    { n: 2, title: "Connect sources", detail: "Add your files" },
+    { n: 3, title: "Review and index", detail: "Then test a question" },
+  ] as const;
+
   return (
-    <ContextShell wide>
-      <main className="mh-rise pb-16">
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:items-start">
-          <div className="space-y-8">
+    <div className="onboard">
+      <aside className="onboard-side" aria-label="Setup progress">
+        <Link to="/home" className="onboard-brand">
+          <MeetHintMark decorative className="onboard-mark" />
+          MeetHint
+        </Link>
+        <p className="onboard-stepcount">Step {stepIndex} of 3</p>
+        <ol className="onboard-steps">
+          {steps.map((item) => {
+            const state = item.n < stepIndex ? "done" : item.n === stepIndex ? "current" : "upcoming";
+            return (
+              <li key={item.n} data-state={state}>
+                <span className="onboard-num" aria-hidden>
+                  {state === "done" ? <Check className="size-3.5" /> : item.n}
+                </span>
+                <span>
+                  <strong>{item.title}</strong>
+                  <small>{item.detail}</small>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+        <p className="onboard-side-note" data-testid="create-tip">
+          {tip}
+        </p>
+      </aside>
+      <main className="onboard-main">
             {step === "identity" ? (
               <section className="space-y-6">
-                <PageHeader
-                  overline="New context"
-                  title="Create a knowledge space."
-                  description="Give MeetHint a focused context so you get better, more relevant answers. You can always add or change details later."
-                />
+                <header className="onboard-head">
+                  <h1>Create a knowledge space.</h1>
+                  <p>Name the project. One Knowledge Space is enough. You can add more sources to it later.</p>
+                </header>
                 <div className="space-y-3">
                   <p className="text-sm font-medium text-fg">What are you working with?</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -351,12 +387,12 @@ export function CreateContextFlow() {
 
             {step === "material" ? (
               <section className="space-y-6">
-                <PageHeader
-                  overline={name.trim() || "New context"}
-                  title="Add material"
-                  description="Add content to this Knowledge Space. MeetHint indexes it so it can answer from it."
-                />
+                <header className="onboard-head">
+                  <h1>Add material</h1>
+                  <p>Choose a source. You can add another after this one is indexed.</p>
+                </header>
                 <MaterialUploadPanel
+                  presentation="sources"
                   disabled={busy}
                   folderReading={folderPicker.reading}
                   onFolderClick={() => void folderPicker.offerFolder()}
@@ -373,24 +409,30 @@ export function CreateContextFlow() {
                 className="space-y-6"
                 data-testid={indexingDone ? "indexing-complete" : "indexing"}
               >
-                <PageHeader
-                  overline={name.trim() || "Context"}
-                  title={indexingDone ? "Ready" : "Indexing…"}
-                  description={
-                    indexingDone
-                      ? "Your material is indexed. Start Live to answer during your next call."
-                      : "MeetHint is reading and indexing your material on this device."
-                  }
-                />
-                <div className="mh-progress" aria-hidden="true">
-                  <span style={{ width: `${progress}%` }} />
+                <header className="onboard-head">
+                  <h1>{indexingDone ? "Ready" : "Indexing…"}</h1>
+                  <p>
+                    {indexingDone
+                      ? "Your material is indexed. Ask a question and check the citation, then start a live session."
+                      : "MeetHint is reading and indexing your material on this device."}
+                  </p>
+                </header>
+                <div
+                  className="mh-progress"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progress ?? undefined}
+                  aria-label="Indexing progress"
+                >
+                  <span style={progress === null ? undefined : { width: `${progress}%` }} />
                 </div>
                 <div className="ds-metric-grid" data-testid="index-stats">
                   <MetricCard label="Sources" value={sourceCount} />
-                  <MetricCard label="Evidence spans" value={chunks.length} />
+                  <MetricCard label="Evidence spans" value={chunks.length} valueClassName="mh-display" />
                   {/* Symbol chunks are off by default; a permanent 0 reads as a fault. */}
                   {symbolCount > 0 ? <MetricCard label="Code symbols" value={symbolCount} /> : null}
-                  <MetricCard label="Progress" value={`${progress}%`} />
+                  <MetricCard label="Progress" value={progress === null ? "…" : `${progress}%`} />
                 </div>
                 <IndexSummaryNote working={!indexingDone} bar={false} />
                 {filesNote ? (
@@ -402,6 +444,29 @@ export function CreateContextFlow() {
                   <p className="text-sm text-warn" role="status" data-testid="indexing-note">
                     {readyNote}
                   </p>
+                ) : null}
+                {indexingDone ? (
+                  <form className="onboard-probe" onSubmit={askFirst}>
+                    <label htmlFor="onboard-question">Ask a question</label>
+                    <textarea
+                      id="onboard-question"
+                      rows={2}
+                      value={probe}
+                      placeholder="A question this material should answer"
+                      onChange={(event) => setProbe(event.target.value)}
+                    />
+                    <button type="submit" disabled={!probe.trim() || searching}>
+                      {searching ? "Searching…" : "Ask"}
+                    </button>
+                    {card?.query && card.say ? (
+                      <div className="onboard-evidence">
+                        <p>{card.say}</p>
+                        {citePath ? <p className="onboard-cite">{citePath}</p> : null}
+                      </div>
+                    ) : card?.query && !searching ? (
+                      <p className="onboard-silence">No cited line in this Knowledge Space for that question.</p>
+                    ) : null}
+                  </form>
                 ) : null}
                 <div className="flex flex-wrap items-center gap-3">
                   <button
@@ -416,6 +481,11 @@ export function CreateContextFlow() {
                   >
                     Done
                   </button>
+                  {indexingDone && workingId ? (
+                    <Link to="/home" className="onboard-quiet">
+                      Go to dashboard
+                    </Link>
+                  ) : null}
                   {indexingDone ? (
                     <button
                       type="button"
@@ -432,15 +502,14 @@ export function CreateContextFlow() {
 
             {indexingFailed ? (
               <section className="space-y-6" data-testid="indexing-failed">
-                <PageHeader
-                  overline={name.trim() || "Context"}
-                  title="Nothing was indexed"
-                  description={
-                    hasUsableMaterial
+                <header className="onboard-head">
+                  <h1>Nothing was indexed</h1>
+                  <p>
+                    {hasUsableMaterial
                       ? "MeetHint could not use that selection. The material already in this space is unchanged."
-                      : "MeetHint could not use that selection, so this Knowledge Space is still empty."
-                  }
-                />
+                      : "MeetHint could not use that selection, so this Knowledge Space is still empty."}
+                  </p>
+                </header>
                 <p className="text-sm leading-relaxed text-warn" role="alert" data-testid="indexing-failed-reason">
                   {failureNote}
                 </p>
@@ -461,60 +530,10 @@ export function CreateContextFlow() {
                 void addMaterial(files, pdfs, options);
               }}
             />
-            <p className="text-xs text-faint">
-              <Link to="/home" className="hover:text-fg">
-                ← Back to Knowledge Spaces
-              </Link>
+            <p className="onboard-back">
+              <Link to="/home">Back to Knowledge Spaces</Link>
             </p>
-          </div>
-
-          <aside className="ds-surface-elevated hidden space-y-6 p-6 lg:block">
-            <div className="ds-surface-subtle space-y-2 p-4">
-              <p className="text-sm font-medium text-fg">Your knowledge, always in context.</p>
-              <p className="ds-caption">Turn your materials into better answers during live conversations.</p>
-            </div>
-            <ul className="space-y-4">
-              <li className="flex gap-3">
-                <span className="trust-feature-icon">
-                  <BookOpen aria-hidden className="size-4" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-fg">Keep everything in one place</p>
-                  <p className="ds-caption">Add repos, folders, files, and PDFs to a Knowledge Space.</p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="trust-feature-icon">
-                  <Zap aria-hidden className="size-4" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-fg">Get a cited line, or silence</p>
-                  <p className="ds-caption">
-                    On a call, Hint answers only from statements in this space, and says so when there is none.
-                  </p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="trust-feature-icon">
-                  <Lock aria-hidden className="size-4" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-fg">Private and local</p>
-                  <p className="ds-caption">Your data stays on device. Not used for training.</p>
-                </div>
-              </li>
-            </ul>
-            {tip ? (
-              <div className="rounded-lg bg-accent-soft p-4" data-testid="create-tip">
-                <p className="text-sm text-fg">
-                  <Sparkles aria-hidden className="mr-1 inline size-3.5 text-accent" />
-                  {tip}
-                </p>
-              </div>
-            ) : null}
-          </aside>
-        </div>
       </main>
-    </ContextShell>
+    </div>
   );
 }
