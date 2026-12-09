@@ -24,7 +24,7 @@ export async function e2eSignIn(page: Page, user: E2eUser) {
   const form = page.getByTestId("login-email-form");
   await expect(form).toBeVisible();
 
-  await page.getByText("Need an account? Sign up").click();
+  await page.getByRole("button", { name: "Create an account" }).click();
   await page.getByTestId("login-name").fill(user.name);
   await page.getByTestId("login-email").fill(user.email);
   await page.getByTestId("login-password").fill(user.password);
