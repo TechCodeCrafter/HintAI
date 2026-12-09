@@ -1,0 +1,9 @@
+{
+  "bgm": null,
+  "voices": [
+    { "frame": 1, "path": "assets/voice/01.wav" },
+    { "frame": 2, "path": "assets/voice/02.wav" },
+    { "frame": 3, "path": "assets/voice/03.wav" }
+  ],
+  "sfx": []
+}

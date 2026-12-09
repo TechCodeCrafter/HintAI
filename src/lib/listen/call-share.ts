@@ -26,6 +26,7 @@ import {
 import { createSileroTap, type SileroTap } from "@/lib/listen/silero";
 import { judgeUtteranceAdmission, meanSileroProb } from "@/lib/listen/utterance-admission";
 import { EMPTY_CAPTION_NOTE } from "@/lib/listen/caption-status";
+import { micTranscriber } from "@/lib/listen/transcript-events";
 import { gateFor, observeFrame } from "@/lib/listen/vad";
 import { mark, markClip, probeOn } from "@/lib/listen/onset-probe";
 import { encodeWavFromStreamChunk, pcm16kFromFrames, wavBytesMono } from "@/lib/listen/wav";
@@ -119,6 +120,10 @@ let sampleRate = 16000;
 let running = false;
 let hasComputer = false;
 let useXai = false;
+/** True once the on-device caption worker has booted. Until then the mic clip waits on it. */
+let whisperReady = false;
+/** Browser captions own the mic only after the on-device worker fails to boot. */
+let captionsFallback = false;
 /** Resolves once; captionAccurate waits on it so the first utterance does not miss xAI. */
 let xaiProbe: Promise<boolean> | null = null;
 let lastLevelAt = 0;
@@ -141,10 +146,6 @@ export function markSpeechLive() {
 
 function speechHeardRecently(ms = 1200): boolean {
   return speechLiveAt > 0 && Date.now() - speechLiveAt < ms;
-}
-
-function skipMicLaneForCaptions(): boolean {
-  return speechHeardRecently();
 }
 
 /** Remove the lane's live "…" / preview line when an utterance never reaches ASR. */
@@ -186,6 +187,8 @@ function stopGraph() {
 function release() {
   running = false;
   hasComputer = false;
+  whisperReady = false;
+  captionsFallback = false;
   useXai = false;
   xaiProbe = null;
   latestJob = null;
@@ -597,6 +600,9 @@ async function transcribeSegment(
     }
     // draftFrom is claimed when the "…" placeholder opens, so this clears it.
     clearLaneDraft(name);
+    // The mic clip is still waiting on the worker, or the browser path owns it.
+    // An empty local result in that window is not "we heard you and got nothing."
+    if (name === "mic" && !whisperReady) return;
     useMeetHint.getState().setAsrNote(EMPTY_CAPTION_NOTE);
   } catch {
     /* keep hearing */
@@ -831,12 +837,11 @@ async function startGraph(mic: MediaStream | null, computer: MediaStream | null)
   }
 
   if (mic) {
-    const speech = await import("@/lib/listen/speech");
     await listenTo(mic, {
       name: "mic",
       vad: 0.013,
-      // Desktop browser captions cover the mic; mobile/tablet always runs Whisper on mic.
-      skip: () => speech.captionsSkipWhisperMic() && skipMicLaneForCaptions(),
+      // Browser captions own the mic only after on-device captions fail to boot.
+      skip: () => captionsFallback,
       ...blank(),
     });
   }
@@ -852,9 +857,10 @@ export async function startHear(): Promise<void> {
   const override = (globalThis as { __GROUND_TUNING__?: Partial<SegmentTuning> }).__GROUND_TUNING__;
   if (override) configureSegmentation(override);
   armCapture();
-  void warmupAsr();
+  whisperReady = false;
+  captionsFallback = false;
+  const asrReady = warmupAsr();
   const speech = await import("@/lib/listen/speech");
-  if (speech.liveCaptionsOk()) speech.startCaptions();
   const mic = await openMic();
   const computer = tabAudioShareLikely() ? await openComputer() : null;
   const streams = [mic, computer].filter((s): s is MediaStream => Boolean(s));
@@ -894,6 +900,17 @@ export async function startHear(): Promise<void> {
           ? "Mic only on this device — speak your question clearly, or type it below. Tab audio share works best on Chrome desktop."
           : "Mic only — no shared tab, so your mic is carrying the room. Share the call tab to keep the two apart.";
   useMeetHint.getState().setAsrNote(what);
+
+  void asrReady.then((ok) => {
+    if (!running) return;
+    whisperReady = ok;
+    // One owner. A booted worker hears the mic. Browser captions start only
+    // when that worker does not, so the same sentence is not committed twice.
+    if (micTranscriber(ok, speech.liveCaptionsOk()) === "browser") {
+      captionsFallback = true;
+      speech.startCaptions();
+    }
+  });
 
   void ensureXai();
 }

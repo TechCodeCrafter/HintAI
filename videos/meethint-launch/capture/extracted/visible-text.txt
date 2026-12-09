@@ -1,0 +1,7 @@
+MeetHint. Cited answers for technical meetings.
+Cite or silence.
+When a customer asks a question the files can support, MeetHint shows the answer and the file and the lines.
+When the files do not support it, MeetHint stays silent.
+The sample line is from the Northstar pack, src/exporter/retry.ts:4-6:
+Attempts are capped at three because the payment gateway stalls rather than failing fast, so a fourth attempt duplicates the settlement file instead of recovering it.
+Private beta. meethint.ai

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>MeetHint</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      @font-face {
+        font-family: "Geist";
+        src: url("assets/fonts/geist-latin.woff2") format("woff2");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: block;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #0b0d12; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #0b0d12; }
+      .clip { position: absolute; inset: 0; overflow: hidden; background: #0b0d12; }
+      .move { position: absolute; inset: 0; }
+      .move img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+      #plate-logo { background: #0b0d12; }
+      #logo-lock {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #mark { width: 340px; height: 452px; display: block; }
+      .dim { position: absolute; background: rgba(11, 13, 18, 0.72); }
+      #plate-w1, #plate-w2, #plate-w3 { background: transparent; }
+      #dim-files { left: 0; width: 22%; top: 52px; bottom: 0; }
+      #dim-right { left: 54%; right: 0; top: 52px; bottom: 0; }
+      #dim-above, #dim-question, #dim-answer, #dim-below { left: 22%; width: 32%; }
+      #dim-above { top: 52px; height: 103px; }
+      #dim-question { top: 155px; height: 70px; }
+      #dim-answer { top: 225px; height: 230px; }
+      #dim-below { top: 455px; bottom: 0; }
+      #say-caption {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 88px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #0b0d12;
+        color: #f4f6f8;
+        font-family: Geist, sans-serif;
+        font-weight: 560;
+        font-size: 36px;
+        letter-spacing: -0.03em;
+        opacity: 0;
+      }
+      #word-ask, #word-line {
+        inset: auto;
+        display: block;
+        width: max-content;
+        max-width: 760px;
+      }
+      #word-ask { left: 1088px; top: 158px; font-size: 80px; }
+      #word-line {
+        left: 448px;
+        top: 760px;
+        font-size: 48px;
+        line-height: 1.02;
+        padding: 0;
+        text-align: left;
+        letter-spacing: -0.04em;
+        max-width: 560px;
+      }
+      .word {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #f4f6f8;
+        font-family: Geist, sans-serif;
+        font-weight: 560;
+        font-size: 92px;
+        letter-spacing: -0.045em;
+        text-shadow: 0 2px 28px rgba(11, 13, 18, 0.9);
+      }
+      #end-lock {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 300px;
+        text-align: center;
+        color: #f4f6f8;
+        font-family: Geist, sans-serif;
+      }
+      #end-l1, #end-l2 {
+        font-weight: 560;
+        font-size: 92px;
+        letter-spacing: -0.045em;
+        line-height: 1.02;
+      }
+      #end-l2 span { color: #7047ff; }
+      #end-cta {
+        margin-top: 28px;
+        font-size: 28px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="12"
+      data-width="1920"
+      data-height="1080"
+    >
+      <section id="plate-ground" class="clip" data-start="0" data-duration="12" data-track-index="0"></section>
+
+      <section id="plate-work" class="clip" data-start="0" data-duration="9.3" data-track-index="1" data-hold="1.2">
+        <div id="move-work" class="move"><img src="assets/ui/20-evidence.png" alt="" /></div>
+        <div id="dim-files" class="dim"></div>
+        <div id="dim-right" class="dim"></div>
+        <div id="dim-above" class="dim"></div>
+        <div id="dim-question" class="dim"></div>
+        <div id="dim-answer" class="dim"></div>
+        <div id="dim-below" class="dim"></div>
+        <div id="say-caption">This is the answer you say.</div>
+      </section>
+
+      <section id="plate-w1" class="clip" data-start="1.05" data-duration="0.8" data-track-index="3">
+        <div id="word-files" class="word">Your files.</div>
+      </section>
+      <section id="plate-w2" class="clip" data-start="3.15" data-duration="0.75" data-track-index="3">
+        <div id="word-ask" class="word">They ask.</div>
+      </section>
+      <section id="plate-w3" class="clip" data-start="5.2" data-duration="1.05" data-track-index="3">
+        <div id="word-line" class="word">This is the answer<br>you say.</div>
+      </section>
+
+      <section id="plate-end" class="clip" data-start="9.3" data-duration="2.7" data-track-index="4">
+        <div id="end-lock" data-hold="1.5">
+          <div id="end-l1">Cited answers.</div>
+          <div id="end-l2">Or silence<span>.</span></div>
+          <div id="end-cta">meethint.ai</div>
+        </div>
+      </section>
+
+      <section id="plate-logo" class="clip" data-start="0" data-duration="1.05" data-track-index="5">
+        <div id="logo-lock">
+          <img id="mark" src="assets/brand/mark.svg" alt="" />
+        </div>
+      </section>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      const slam = { duration: 0.32, ease: "power4.out" };
+      tl.fromTo("#mark", { scale: 0.72 }, { scale: 1, duration: 0.4, ease: "power4.out" }, 0);
+      tl.to("#mark", { scale: 18, duration: 0.5, ease: "power4.in" }, 0.48);
+      tl.to("#plate-logo", { opacity: 0, duration: 0.28, ease: "power2.in" }, 0.72);
+
+      tl.fromTo("#word-files", { scale: 1.16, opacity: 0 }, { scale: 1, opacity: 1, ...slam }, 1.08);
+      tl.fromTo("#word-ask", { scale: 1.16, opacity: 0 }, { scale: 1, opacity: 1, ...slam }, 3.18);
+      tl.fromTo("#word-line", { scale: 1.16, opacity: 0 }, { scale: 1, opacity: 1, ...slam }, 5.23);
+
+      tl.set("#dim-files", { opacity: 0 }, 0);
+      tl.set("#dim-right, #dim-above, #dim-question, #dim-answer, #dim-below", { opacity: 1 }, 0);
+      tl.to("#dim-files", { opacity: 1, duration: 0.28, ease: "power2.out" }, 3.15);
+      tl.to("#dim-question", { opacity: 0, duration: 0.28, ease: "power2.out" }, 3.15);
+      tl.to("#dim-question", { opacity: 1, duration: 0.28, ease: "power2.out" }, 5.2);
+      tl.to("#dim-answer, #dim-right", { opacity: 0, duration: 0.28, ease: "power2.out" }, 5.2);
+      tl.to("#dim-files, #dim-right, #dim-above, #dim-question, #dim-answer, #dim-below", { opacity: 0, duration: 0.35, ease: "power2.out" }, 6.25);
+      tl.fromTo("#say-caption", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 6.4);
+
+      tl.fromTo("#end-l1", { y: 36, scale: 1.18, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.3, ease: "power4.out" }, 9.4);
+      tl.fromTo("#end-l2", { y: 36, scale: 1.18, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.3, ease: "power4.out" }, 9.54);
+      tl.fromTo("#end-cta", { opacity: 0 }, { opacity: 1, duration: 0.24, ease: "power2.out" }, 9.78);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

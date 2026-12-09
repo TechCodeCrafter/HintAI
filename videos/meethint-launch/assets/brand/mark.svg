@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 149">
+  <mask id="m">
+    <rect width="112" height="149" fill="#fff" />
+    <path fill="#000" d="M27 62 L26 118 L0 149 L26 149 L62 100 Z" />
+    <path fill="#000" d="M85 62 L50 100 L86 149 L112 149 L86 118 Z" />
+  </mask>
+  <path fill="#f4f6f8" mask="url(#m)" d="M0 56 A56 56 0 0 1 112 56 L112 149 L0 149 Z" />
+</svg>

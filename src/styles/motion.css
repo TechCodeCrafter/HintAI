@@ -1,0 +1,49 @@
+/**
+ * Production motion. Opacity and the sidebar width only.
+ * Tokens match src/lib/motion/tokens.ts.
+ * Answer text is never held for these transitions.
+ */
+:root {
+  --mh-spring-stiffness: 380;
+  --mh-spring-damping: 32;
+  --mh-spring-mass: 1;
+  --mh-radius-sm: 8px;
+  --mh-radius-md: 16px;
+  --mh-radius-lg: 24px;
+  --mh-ease-spatial: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --mh-dur-spatial: 220ms;
+  --mh-dur-fade: 160ms;
+}
+
+.dash-side {
+  transition: width var(--mh-dur-spatial) var(--mh-ease-spatial);
+}
+
+.space-modal-card,
+.space-menu-panel,
+.onboard-card,
+.git-connect,
+.answer-receipt,
+.answer-body {
+  transition: opacity var(--mh-dur-fade) var(--mh-ease-spatial);
+}
+
+.space-stats dd,
+.ds-metric-grid strong,
+.index-chip-heading {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-side,
+  .space-modal-card,
+  .space-menu-panel,
+  .onboard-card,
+  .git-connect,
+  .answer-receipt,
+  .answer-body,
+  .index-chip[data-state="working"] .index-chip-dot {
+    transition: none;
+    animation: none;
+  }
+}

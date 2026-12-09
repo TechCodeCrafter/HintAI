@@ -5,6 +5,7 @@ import { Eye, EyeOff, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MeetHintMark } from "@/components/meethint-mark";
 import { AuthLoading } from "@/components/require-auth";
+import { LOGIN_PAUSED } from "@/lib/auth/login-paused";
 import { authClient, authEnabled, signIn, signInWithGoogle } from "@/lib/auth/client";
 import { GROK_PROVIDERS } from "@/lib/auth/providers";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
@@ -138,6 +139,16 @@ export function LoginPage() {
       cancelled = true;
     };
   }, []);
+
+  if (LOGIN_PAUSED) {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-[#fafafa] p-6">
+        <p className="text-sm text-muted">
+          Sign-in is paused. <a href="/">Back home</a>
+        </p>
+      </main>
+    );
+  }
 
   if (!authEnabled) {
     return (

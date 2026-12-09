@@ -11,16 +11,17 @@ type Waiter = {
 // bundled worker imports the installed @huggingface/transformers same-origin
 // instead (models download from huggingface.co, which the CSP allows).
 //
-// Off by default behind VITE_LOCAL_ASR=1. Until it is enabled, transcription
-// falls back to the browser SpeechRecognition path in speech.ts, which needs
-// no worker.
-// E2E builds also let a test opt in per page (window.__MEETHINT_LOCAL_ASR__),
-// so the real-audio specs can exercise Whisper without every other spec
-// downloading a model.
+// On unless VITE_LOCAL_ASR=0. The worker is bundled same-origin, so a clip the
+// mic already captured can be transcribed when browser SpeechRecognition
+// returns nothing. E2E stays opt-in (window.__MEETHINT_LOCAL_ASR__) so the
+// rest of the suite does not download a model.
 function localAsrEnabled(): boolean {
-  if (import.meta.env?.VITE_LOCAL_ASR === "1") return true;
-  if (import.meta.env?.VITE_E2E !== "true" || typeof window === "undefined") return false;
-  return (window as Window & { __MEETHINT_LOCAL_ASR__?: boolean }).__MEETHINT_LOCAL_ASR__ === true;
+  if (import.meta.env?.VITE_LOCAL_ASR === "0") return false;
+  if (import.meta.env?.VITE_E2E === "true") {
+    if (typeof window === "undefined") return false;
+    return (window as Window & { __MEETHINT_LOCAL_ASR__?: boolean }).__MEETHINT_LOCAL_ASR__ === true;
+  }
+  return true;
 }
 
 let worker: Worker | null = null;
