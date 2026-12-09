@@ -1,4 +1,6 @@
 import { hashContent } from "./hash.ts";
+import { isMeetingMemoryPath, meetingTitle, parseMeetingFile } from "../meeting/format.ts";
+import { diagramDisplayName, isDiagramPath } from "../github/gitdiagram.ts";
 import {
   legacyRepoIdentity,
   prefixedPath,
@@ -66,6 +68,15 @@ export async function upsertRepoBundle(
       now,
       identity,
     );
+    if (isMeetingMemoryPath(path) && parseMeetingFile(draft.content)) {
+      row.sourceType = "meeting";
+      const title = meetingTitle(draft.content);
+      if (title) row.displayName = title;
+    }
+    if (isDiagramPath(path)) {
+      row.sourceType = "diagram";
+      row.displayName = diagramDisplayName(path);
+    }
     nextBundleFiles.push(row);
   }
 

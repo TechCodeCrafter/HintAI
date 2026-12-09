@@ -37,7 +37,7 @@ test("Knowledge Space: two repos, live session, multi-source answer with source-
 
   const [chooser2] = await Promise.all([
     page.waitForEvent("filechooser"),
-    page.getByRole("button", { name: "Add files" }).click(),
+    page.getByTestId("upload-files-button").click(),
   ]);
   await chooser2.setFiles([
     {
@@ -48,7 +48,7 @@ test("Knowledge Space: two repos, live session, multi-source answer with source-
       ),
     },
   ]);
-  await expect(page.getByTestId("space-source-list").locator("tr")).toHaveCount(2, { timeout: 30000 });
+  await expect(page.getByTestId("space-source-list").locator("[data-source-row]")).toHaveCount(2, { timeout: 30000 });
 
   await mockLLM(
     page,

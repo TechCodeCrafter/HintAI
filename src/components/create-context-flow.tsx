@@ -5,7 +5,10 @@ import { IndexSummaryNote } from "@/components/index-summary-note";
 import { activityFraction } from "@/lib/context/index-status";
 import { FolderPickerFields } from "@/components/review-pack-dialog";
 import { useFolderPicker } from "@/components/use-folder-picker";
+import { GitDiagramConnect } from "@/components/gitdiagram-connect";
+import { GitHubConnect } from "@/components/github-connect";
 import { MaterialUploadPanel } from "@/components/material-upload-panel";
+import { splitMaterialFiles } from "@/lib/material-upload";
 import {
   combineAddOutcomes,
   describeAddStep,
@@ -31,6 +34,7 @@ export function CreateContextFlow() {
   const navigate = useNavigate();
   const folderPicker = useFolderPicker();
   const [step, setStep] = useState<Step>("identity");
+  const [githubToken, setGithubToken] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [showDescription, setShowDescription] = useState(false);
@@ -342,6 +346,22 @@ export function CreateContextFlow() {
                   onPdfs={(files) => addMaterial([], files)}
                   onAdd={(files, pdfs) => addMaterial(files, pdfs)}
                   onFolderDrop={(files, detail) => folderPicker.acceptList(files, detail)}
+                />
+                <GitHubConnect
+                  disabled={busy}
+                  onToken={setGithubToken}
+                  onFiles={(files) => {
+                    const split = splitMaterialFiles(files);
+                    void addMaterial(split.other, split.pdfs);
+                  }}
+                />
+                <GitDiagramConnect
+                  disabled={busy}
+                  token={githubToken}
+                  onFiles={(files) => {
+                    const split = splitMaterialFiles(files);
+                    void addMaterial(split.other, split.pdfs);
+                  }}
                 />
               </section>
             ) : null}

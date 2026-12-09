@@ -21,7 +21,7 @@ type MaterialUploadPanelProps = {
   onFolderDrop?: (files: File[], detail: { capped: boolean; skipLabels: string[]; skippedFiles: SkippedFile[] }) => void;
   testId?: string;
   /** Setup lists the real source actions. The default is the shared dropzone. */
-  presentation?: "dropzone" | "sources";
+  presentation?: "dropzone" | "sources" | "space" | "bar";
 };
 
 export function MaterialUploadPanel({
@@ -85,15 +85,82 @@ export function MaterialUploadPanel({
   );
 
   return (
-    <div className="space-y-3" data-testid={testId}>
+    <div className={presentation === "bar" ? "space-upload-bar" : "space-y-3"} data-testid={testId}>
       <div
-        className={presentation === "sources" ? "onboard-sources" : "grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]"}
+        className={
+          presentation === "sources"
+            ? "onboard-sources"
+            : presentation === "space" || presentation === "bar"
+              ? "space-upload"
+              : "grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]"
+        }
         onDragOver={(event) => {
           event.preventDefault();
         }}
         onDrop={onDrop}
       >
-        {presentation === "sources" ? (
+        {presentation === "bar" ? (
+          <>
+            <button
+              type="button"
+              className="space-action"
+              data-testid="upload-files-button"
+              disabled={disabled || folderReading}
+              onClick={() => inputRef.current?.click()}
+            >
+              <Upload aria-hidden className="size-4" />
+              Add sources
+            </button>
+            <button
+              type="button"
+              className="space-action"
+              data-testid="upload-folder-button"
+              disabled={disabled || folderReading}
+              onClick={onFolderClick}
+            >
+              <FolderOpen aria-hidden className="size-4" />
+              Folder
+            </button>
+          </>
+        ) : presentation === "space" ? (
+          <>
+            <div className="space-add-grid">
+              <article className="space-add-card">
+                <Upload aria-hidden className="size-4 text-accent" />
+                <h3>Add files</h3>
+                <p>PDF, Word, Excel, PowerPoint, code and text.</p>
+                <button
+                  type="button"
+                  className="space-btn space-btn-primary"
+                  data-testid="upload-files-button"
+                  disabled={disabled || folderReading}
+                  onClick={() => inputRef.current?.click()}
+                >
+                  Browse files
+                </button>
+              </article>
+              <article className="space-add-card">
+                <FolderOpen aria-hidden className="size-4 text-accent" />
+                <h3>Add a folder</h3>
+                <p>Connect an entire project or local repository.</p>
+                <button
+                  type="button"
+                  className="space-btn"
+                  data-testid="upload-folder-button"
+                  disabled={disabled || folderReading}
+                  onClick={onFolderClick}
+                >
+                  Choose folder
+                </button>
+              </article>
+            </div>
+            <div className="space-drop">
+              <Upload aria-hidden className="size-4" />
+              <p>Drag and drop your files here</p>
+              <span>Add multiple files at once</span>
+            </div>
+          </>
+        ) : presentation === "sources" ? (
           <>
             {folderButton}
             {fileButton}
@@ -113,7 +180,7 @@ export function MaterialUploadPanel({
               icon={<FolderOpen aria-hidden />}
               title="Add local folder"
               description="Choose a project folder on this device"
-              footer="Remote Git URLs are not supported in beta"
+              footer="A project folder on this device"
               disabled={disabled || folderReading}
               testId="upload-folder-button"
               onClick={onFolderClick}
@@ -121,10 +188,12 @@ export function MaterialUploadPanel({
           </>
         )}
       </div>
-      <p className="text-xs text-muted">
-        You can add more than one source to this Knowledge Space. PDFs are indexed separately from code and office
-        docs. Remote Git URLs are not supported.
-      </p>
+      {presentation === "dropzone" || presentation === "sources" ? (
+        <p className="text-xs text-muted">
+          You can add more than one source to this Knowledge Space. PDFs are indexed separately from code and office
+          docs. A GitHub repository can be loaded with a token.
+        </p>
+      ) : null}
       <input
         ref={inputRef}
         type="file"

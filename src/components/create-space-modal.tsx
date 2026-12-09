@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Check, FileText, Folder, FolderPlus, GitBranch, StickyNote, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { GitHubConnect } from "@/components/github-connect";
 import { useFolderPicker } from "@/components/use-folder-picker";
 import { useClientMounted } from "@/lib/use-client-mounted";
 import { MATERIAL_FILE_ACCEPT, splitMaterialFiles } from "@/lib/material-upload";
@@ -14,7 +15,7 @@ const NOTE_MAX_BYTES = 150_000;
 
 const SOURCES: { id: SourceKind; title: string; detail: string; icon: typeof Folder }[] = [
   { id: "folder", title: "Local folder", detail: "Projects and codebases", icon: Folder },
-  { id: "repo", title: "Repository", detail: "A folder you cloned", icon: GitBranch },
+  { id: "repo", title: "Repository", detail: "Public or private GitHub", icon: GitBranch },
   { id: "docs", title: "Documents", detail: "PDFs and other files", icon: FileText },
   { id: "note", title: "Text and notes", detail: "Paste your knowledge", icon: StickyNote },
 ];
@@ -46,11 +47,11 @@ export function CreateSpaceModal({ open, onClose }: { open: boolean; onClose: ()
   const [kind, setKind] = useState<SourceKind>("folder");
   const [docs, setDocs] = useState<File[]>([]);
   const [note, setNote] = useState("");
+  const [githubFiles, setGithubFiles] = useState<File[]>([]);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const preview = folderPicker.preview;
-  const folderKind = kind === "folder" || kind === "repo";
   const folderUsable = Boolean(preview && preview.keep + preview.pdfs > 0);
   const noteFile = note.trim() ? new File([note.trim()], "notes.md", { type: "text/markdown" }) : null;
   const noteTooLong = Boolean(noteFile && noteFile.size > NOTE_MAX_BYTES);
@@ -58,7 +59,10 @@ export function CreateSpaceModal({ open, onClose }: { open: boolean; onClose: ()
     name.trim().length > 0 &&
     !creating &&
     !folderPicker.reading &&
-    ((folderKind && folderUsable) || (kind === "docs" && docs.length > 0) || (kind === "note" && Boolean(noteFile) && !noteTooLong));
+    ((kind === "folder" && folderUsable) ||
+      (kind === "repo" && githubFiles.length > 0) ||
+      (kind === "docs" && docs.length > 0) ||
+      (kind === "note" && Boolean(noteFile) && !noteTooLong));
 
   useEffect(() => {
     if (open) return;
@@ -68,6 +72,7 @@ export function CreateSpaceModal({ open, onClose }: { open: boolean; onClose: ()
     setKind("folder");
     setDocs([]);
     setNote("");
+    setGithubFiles([]);
     setError(null);
     setCreating(false);
     folderPicker.cancelReview();
@@ -96,7 +101,10 @@ export function CreateSpaceModal({ open, onClose }: { open: boolean; onClose: ()
     setCreating(true);
     setError(null);
     let payload: IndexPayload | null = null;
-    if (folderKind) {
+    if (kind === "repo") {
+      const split = splitMaterialFiles(githubFiles);
+      payload = { files: split.other, pdfs: split.pdfs };
+    } else if (kind === "folder") {
       const next = folderPicker.confirmFiles();
       if (!next || (next.files.length === 0 && next.pdfs.length === 0)) {
         setCreating(false);
@@ -214,7 +222,15 @@ export function CreateSpaceModal({ open, onClose }: { open: boolean; onClose: ()
         </div>
 
         <div className="space-modal-pick">
-          {folderKind ? (
+          {kind === "repo" ? (
+            <div>
+              <GitHubConnect disabled={creating} onFiles={setGithubFiles} />
+              {githubFiles.length > 0 ? (
+                <p className="space-modal-files">{githubFiles.length.toLocaleString("en-US")} files loaded. Create the space to index them.</p>
+              ) : null}
+            </div>
+          ) : null}
+          {kind === "folder" ? (
             preview ? (
               <div>
                 <p className="space-modal-pick-title">{preview.folderName || "Selected folder"}</p>
@@ -237,8 +253,8 @@ export function CreateSpaceModal({ open, onClose }: { open: boolean; onClose: ()
               <button type="button" className="space-modal-browse" disabled={folderPicker.reading} onClick={() => void folderPicker.offerFolder()}>
                 <Folder aria-hidden />
                 <span>
-                  <strong>{folderPicker.reading ? "Reading folder…" : kind === "repo" ? "Choose the cloned folder" : "Select a project folder"}</strong>
-                  <small>{kind === "repo" ? "Clone it on this device first, then choose that folder." : "Browse from your device"}</small>
+                  <strong>{folderPicker.reading ? "Reading folder…" : "Select a project folder"}</strong>
+                  <small>Browse from your device</small>
                 </span>
               </button>
             )

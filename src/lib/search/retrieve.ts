@@ -4,9 +4,12 @@ import { fileChunkId, type BuildChunksOptions } from "../context/source-identity
 import { USE_HYBRID_RETRIEVAL, USE_STRUCTURED_CHUNKER } from "../context/index-versions.ts";
 import { llmDebug } from "../debug.ts";
 import { buildFormatChunks } from "../repo/format-chunks.ts";
+import { meetingMemoryChunks } from "../meeting/index.ts";
 import { createRegexParser } from "../repo/parsers/regex-parser.ts";
 import { buildStructuredChunks } from "../repo/structured-chunks.ts";
 import { combineScores, RETRIEVAL_WEIGHTS } from "./retrieval-weights.ts";
+import { MEETING_SUMMARY_HEADING } from "../meeting/format.ts";
+import { routeQuestion } from "../meeting/route.ts";
 import {
   closeRetrieval,
   evidenceTypeOf,
@@ -245,6 +248,11 @@ export function buildChunks(pack: RepoPack, options?: BuildChunksOptions): Chunk
   for (const file of pack.files) {
     if (!isEvidencePath(options?.pathForRules ? options.pathForRules(file.path) : file.path)) continue;
     if (pathExcluded(file.path, pack.excludePatterns)) continue;
+    const meeting = meetingMemoryChunks(file, options);
+    if (meeting && meeting.length > 0) {
+      chunks.push(...meeting);
+      continue;
+    }
     // Documents, decks, spreadsheets and XML are cut on their own structure:
     // a section, a slide, a group of rows, whole elements.
     try {
@@ -869,6 +877,8 @@ export function overviewTiers(
 }
 
 export function retrieve(query: string, chunks: IndexedChunk[], limit = 6, signals?: RankSignals): Hit[] {
+  const { searched } = routeQuestion(chunks);
+  chunks = searched;
   trimVocabulary();
   const terms = tokenize(query);
   const named = namedPaths(query);
@@ -1017,6 +1027,9 @@ export function retrieve(query: string, chunks: IndexedChunk[], limit = 6, signa
     // file that does not match the question gets nothing.
     const recency = backing > 0 ? (signals?.recency?.get(chunk.path) ?? 0) : 0;
     if (recency > 0) add("recentCommit", RETRIEVAL_WEIGHTS.recentCommit * recency * backing);
+    if (chunk.heading === MEETING_SUMMARY_HEADING && backing > 0) {
+      add("meetingSummary", RETRIEVAL_WEIGHTS.meetingSummary * backing);
+    }
     for (const name of named) {
       if (isNamedPath(file, name)) add("namedPath", RETRIEVAL_WEIGHTS.pathMatch);
     }

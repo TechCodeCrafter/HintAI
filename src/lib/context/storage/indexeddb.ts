@@ -472,6 +472,19 @@ export function createIndexedDbRepository(dbName = DATABASE_NAME): ContextReposi
       return record;
     },
 
+    async patchSpace(spaceId: string, patch: { name: string }) {
+      const existing = await db.spaces.get(spaceId);
+      if (!existing) throw new Error(`Space ${spaceId} not found`);
+      const normalizedExisting = normalizeSpace(existing);
+      const next: SpaceRecord = {
+        ...normalizedExisting,
+        name: patch.name,
+        updatedAt: Date.now(),
+      };
+      await db.spaces.put(next);
+      return next;
+    },
+
     async patchSpaceSettings(spaceId: string, settings: Partial<SpaceSettings>) {
       const existing = await db.spaces.get(spaceId);
       if (!existing) throw new Error(`Space ${spaceId} not found`);

@@ -30,6 +30,8 @@ export type ContextRepository = {
     id?: string;
   }): Promise<SpaceRecord>;
   patchSpaceSettings(spaceId: string, settings: Partial<SpaceSettings>): Promise<SpaceRecord>;
+  /** Rename a Knowledge Space. Member context names are left as stored. */
+  patchSpace(spaceId: string, patch: { name: string }): Promise<SpaceRecord>;
   createContext(input: CreateContextInput): Promise<ContextRecord>;
   patchContext(
     id: string,

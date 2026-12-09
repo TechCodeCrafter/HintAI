@@ -53,6 +53,7 @@ export const MAX_ATTEMPTS = 3;
 
   await page.goto("/home");
   await page.getByRole("link", { name: "Test Project" }).click();
+  await page.getByTestId("space-settings").click();
   await page.getByTestId("delete-space").click();
   await page.getByTestId("confirm-delete").click();
   await expect(page.getByTestId("create-space-button").or(page.getByTestId("create-space-empty"))).toBeVisible();

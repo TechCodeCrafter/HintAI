@@ -37,7 +37,7 @@ export type ContextRecord = {
   recentChanges?: FileChange[];
 };
 
-export type SourceType = "repo" | "pdf" | "file";
+export type SourceType = "repo" | "pdf" | "file" | "meeting" | "diagram";
 
 export type TextStoredSource = {
   id: string;

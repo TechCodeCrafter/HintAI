@@ -13,6 +13,10 @@
  * - Uses MATERIAL_EXTENSIONS from the loader, not a separate list
  * - Logs each trigger locally for debugging
  *
+ * A local mirror script (`scripts/mirror-sync.mjs`) may update this folder
+ * with `git pull`. This watcher then re-indexes only the paths that changed.
+ * The script owns Git credentials. This watcher only reads files.
+ *
  * Safety:
  * - Caps at 10,000 files to prevent runaway scans
  * - Caps at 500MB total to avoid memory issues
