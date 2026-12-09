@@ -19,7 +19,6 @@ import {
   FolderOpen,
   Home,
   KeyRound,
-  Mic,
   MoreHorizontal,
   Plus,
   Minimize2,
@@ -467,11 +466,22 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
     setMobilePane("repo");
   }
 
+  const citedKey = card?.citations.map((item) => ("path" in item ? `${item.kind}:${item.path}` : item.kind)).join("|") ?? "";
+  const syncedCitations = useRef("");
+  useEffect(() => {
+    if (!citedKey || syncedCitations.current === citedKey) return;
+    const first = card?.citations.find(isFileCitation);
+    syncedCitations.current = citedKey;
+    if (!first) return;
+    setOpenFile(first.path);
+    setCiteReveal((n) => n + 1);
+  }, [citedKey, card, setOpenFile]);
+
   function openCited(cite: Citation) {
     if (isFileCitation(cite)) {
       setOpenFile(cite.path);
       setCiteReveal((n) => n + 1);
-      setMobilePane("repo");
+      setMobilePane("room");
       if (overlay) setOverlay(false);
       return;
     }
@@ -1341,6 +1351,61 @@ function ProofLine() {
 
 const NO_PATTERNS: string[] = [];
 
+function filePassage(content: string, start: number, end: number): string {
+  const lines = content.replace(/\n$/, "").split("\n");
+  return lines.slice(Math.max(0, start - 1), end).join("\n");
+}
+
+function EvidenceCards({
+  card,
+  files,
+  activePath,
+  onOpen,
+}: {
+  card: { citations: Citation[] } | null;
+  files: { path: string; content: string }[];
+  activePath: string | undefined;
+  onOpen: (path: string) => void;
+}) {
+  const cited = (card?.citations ?? []).filter(isFileCitation);
+  if (cited.length === 0) return null;
+  return (
+    <div className="live-sources">
+      <div className="live-sources-head">
+        <span>Supporting sources</span>
+        <span>{cited.length} {cited.length === 1 ? "source" : "sources"}</span>
+      </div>
+      <ul>
+        {cited.map((cite) => {
+          const range = citedLineRange(cite);
+          const match = files.find((item) => item.path === cite.path);
+          const passage = match && range ? filePassage(match.content, range.startLine, range.endLine) : "";
+          const name = cite.path.slice(cite.path.lastIndexOf("/") + 1);
+          const selected = activePath === cite.path;
+          return (
+            <li key={`${cite.path}:${range?.startLine ?? 0}`}>
+              <button
+                type="button"
+                className="live-source"
+                data-selected={selected ? "true" : undefined}
+                onClick={() => onOpen(cite.path)}
+              >
+                <span className="live-source-name">{name}</span>
+                {range ? (
+                  <span className="live-source-lines">
+                    Lines {range.startLine}–{range.endLine}
+                  </span>
+                ) : null}
+                {passage ? <span className="live-source-passage">{passage}</span> : <span className="live-source-passage">That file is not loaded.</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function RepoPane({
   reveal = 0,
   looked: asked = null,
@@ -1370,7 +1435,13 @@ function RepoPane({
   const [excludeGlob, setExcludeGlob] = useState("");
   const excludePatterns = pack.excludePatterns ?? NO_PATTERNS;
   const pdfs = useMemo(() => sources.filter(isPdfSource), [sources]);
-  const file = pack.files.find((f) => f.path === openFile) ?? (openDocument ? undefined : pack.files[0]);
+  const openedFile = pack.files.find((f) => f.path === openFile);
+  const firstCited = card?.citations.find(isFileCitation);
+  const citedOpened = firstCited ? pack.files.find((item) => item.path === firstCited.path) : undefined;
+  // The evidence pane never falls back to whichever file happens to be first.
+  // An unrelated file is not supporting evidence.
+  const file = part === "preview" ? (openedFile ?? citedOpened) : (openedFile ?? (openDocument ? undefined : pack.files[0]));
+  const fileIsCited = Boolean(file && card?.citations.some((item) => isFileCitation(item) && item.path === file.path));
   // Only a file citation has a line to highlight in this pane. A commit
   // citation is about history and deliberately has no position in the file.
   const cite = card?.citations.find((c) => isFileCitation(c) && c.path === file?.path);
@@ -1387,6 +1458,7 @@ function RepoPane({
   const lookLine = looked?.startLine;
   const lookEnd = looked?.endLine;
   const preRef = useRef<HTMLPreElement>(null);
+  const [openedTick, setOpenedTick] = useState(0);
   const why = pack.commits.find(
     (c) =>
       card?.citations.some(
@@ -1446,7 +1518,7 @@ function RepoPane({
       start && end ? end.getBoundingClientRect().bottom - start.getBoundingClientRect().top > room : false;
     if (tall) start?.scrollIntoView({ block: "start" });
     else end?.scrollIntoView({ block: "nearest" });
-  }, [citeLine, citeEnd, file?.path, reveal]);
+  }, [citeLine, citeEnd, file?.path, reveal, openedTick]);
 
   useEffect(() => {
     if (lookLine == null) return;
@@ -1484,7 +1556,7 @@ function RepoPane({
       <div className="ground-head">
         <span className="ground-head-left">
           <FolderGit2 className="size-3.5 shrink-0 text-muted" />
-          <span className="truncate">{part === "preview" ? "Supporting lines" : pack.name}</span>
+          <span className="truncate">{part === "preview" ? (fileIsCited ? "Supporting evidence" : "Open file") : pack.name}</span>
         </span>
         <span className="ground-status tabular-nums">
           {part === "preview"
@@ -1515,6 +1587,17 @@ function RepoPane({
       </div>
       ) : null}
       <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden px-4 pb-4", part === "preview" && "pt-3")}>
+        {part === "preview" ? (
+          <EvidenceCards
+            card={card}
+            files={pack.files}
+            activePath={file?.path}
+            onOpen={(path) => {
+              setOpenFile(path);
+              setOpenedTick((n) => n + 1);
+            }}
+          />
+        ) : null}
         {part === "preview" ? null : (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Inside the file-list cell, so it takes its line from the list and
@@ -1863,7 +1946,7 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
           <span>Transcript</span>
         </span>
         <span className="ground-status">
-          {playing ? "Playing design review" : live ? "Listening" : "Idle"}
+          {listenError ? "Error" : playing ? "Paused" : live ? "Listening" : "Idle"}
         </span>
       </div>
       <div className="flex min-h-0 min-w-0 flex-col gap-5 overflow-auto px-5 py-4">
@@ -1897,20 +1980,17 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
               ))
             ) : asrStatus === "loading" ? (
               <p className="text-[15px] leading-relaxed text-body">Loading captions…</p>
+            ) : listenError ? (
+              <p className="text-[15px] leading-relaxed text-body" role="alert">{listenError}</p>
             ) : live ? (
-              <p className="text-[15px] leading-relaxed text-body">Hearing you. The next line lands here.</p>
+              <p className="text-[15px] leading-relaxed text-body">Listening.</p>
+            ) : playing ? (
+              <p className="text-[15px] leading-relaxed text-body">Paused.</p>
             ) : (
-              <div className="empty-listen items-center text-center sm:items-start sm:text-left">
-                <div className="ds-listen-ring" data-active="false">
-                  <Mic className="size-6" aria-hidden="true" />
-                </div>
-                <p className="text-[15px] font-medium text-fg">Start listening</p>
+              <div className="empty-listen">
+                <p className="text-[15px] font-medium text-fg">Ready to listen</p>
                 <p className="max-w-sm text-[13px] leading-relaxed text-body" data-testid="room-empty-loop">
                   {LOOP_LINE}
-                </p>
-                <p className="max-w-sm text-[13px] leading-relaxed text-muted">
-                  Tap Listen and allow the mic. On phone or tablet, speak your question or type it below. On desktop
-                  Chrome, you can also share the meeting tab with audio.
                 </p>
               </div>
             )}
@@ -1922,7 +2002,7 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
         {composerHost
           ? createPortal(
               <form
-          className="flex min-w-0 flex-col gap-3"
+          className="live-ask flex min-w-0 flex-col gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             void runSearch();
@@ -1947,7 +2027,7 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
                 void runSearch();
               }
             }}
-            rows={2}
+            rows={1}
             placeholder={demo ? "Why does that retry three times?" : QUESTION_PLACEHOLDER}
             className="ground-input ground-question text-fg"
           />
@@ -2027,8 +2107,8 @@ function CardPane({
   const found = cardMeta(card);
 
   useEffect(() => {
-    setSayOpen(!compact);
-  }, [cardKey, compact]);
+    setSayOpen(false);
+  }, [cardKey]);
 
   function copySay() {
     if (!card?.say) return;
@@ -2084,17 +2164,6 @@ function CardPane({
           {searching ? <span className="search-spin" aria-label="Searching" /> : null}
         </span>
         <span className="ground-head-right flex items-center gap-1">
-          {card && card.answerId && activeSpaceId && card.flightTier != null && card.flightLatencyMs != null ? (
-            <HelpedFeedback
-              answerId={card.answerId}
-              answerKind={answerKindFromCard(card)}
-              tier={card.flightTier}
-              latencyMs={card.flightLatencyMs}
-              workspaceId={currentWorkspaceId() ?? defaultWorkspaceId()}
-              spaceId={activeSpaceId}
-              sourceIds={telemetryFromCard(card).sourceIds}
-            />
-          ) : null}
           <SearchDetailsToggle />
           <span className="ground-status tabular-nums">
             {found ?? (searching ? "Searching" : speaking ? "Ready" : "Ready")}
@@ -2165,7 +2234,7 @@ function CardPane({
                         Older answer — not backed by your files.
                       </p>
                     ) : null}
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="quiet"
                         size="sm"
@@ -2182,13 +2251,28 @@ function CardPane({
                           data-testid="card-say-expand"
                           onClick={() => setSayOpen((open) => !open)}
                         >
-                          {sayOpen ? "Show less" : "Show full"}
+                          {sayOpen ? "Show less" : "Show the full answer"}
                         </Button>
                       ) : null}
                     </div>
+                    <p className="live-ref-label">Supporting references</p>
                     {citations}
-                    <WhyAnswer card={card} />
-                    {considered}
+                    <details className="live-details">
+                      <summary>Technical details</summary>
+                      <WhyAnswer card={card} />
+                      {considered}
+                    </details>
+                    {card && card.answerId && activeSpaceId && card.flightTier != null && card.flightLatencyMs != null ? (
+                      <HelpedFeedback
+                        answerId={card.answerId}
+                        answerKind={answerKindFromCard(card)}
+                        tier={card.flightTier}
+                        latencyMs={card.flightLatencyMs}
+                        workspaceId={currentWorkspaceId() ?? defaultWorkspaceId()}
+                        spaceId={activeSpaceId}
+                        sourceIds={telemetryFromCard(card).sourceIds}
+                      />
+                    ) : null}
                   </div>
                 ) : (
                   <>
