@@ -271,7 +271,7 @@ export function ContextHome() {
           <div className="dash-account">
             <AuthChrome />
             <div className="dash-account-copy dash-label">
-              <p className="dash-ellipsis">{accountLabel}</p>
+              <p className="dash-ellipsis" title={accountLabel}>{accountLabel}</p>
               <p className="dash-account-meta">Private beta</p>
             </div>
           </div>

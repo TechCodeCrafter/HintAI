@@ -1059,9 +1059,26 @@
   }
 
   .dash-account {
-    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
     min-width: 0;
-    padding: 4px;
+    padding: 4px 8px;
+  }
+
+  .dash-account > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .dash-account > div {
+    flex-shrink: 1;
+  }
+
+  .dash-account .whitespace-nowrap {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
 
   .dash-account-copy {
