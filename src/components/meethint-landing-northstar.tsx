@@ -201,8 +201,8 @@ function MeetingDemo() {
 }
 
 function SampleAsk() {
-  const [query, setQuery] = useState(SAMPLES[0].question);
-  const [asked, setAsked] = useState(SAMPLES[0].question);
+  const [query, setQuery] = useState<string>(SAMPLES[0].question);
+  const [asked, setAsked] = useState<string>(SAMPLES[0].question);
   const [looking, setLooking] = useState(false);
   const match = SAMPLES.find((sample) => sample.question.toLowerCase() === asked.trim().toLowerCase());
 

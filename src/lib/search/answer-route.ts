@@ -465,12 +465,13 @@ async function routeStages(
   const needLocalUpFront = Boolean(opts?.measureProgressive) || !opts?.assist || Boolean(opts?.localOnly);
   if (needLocalUpFront) ensureLocalCard();
 
-  const shadow = opts?.measureProgressive && localAttempt
+  const shadowLocal = opts?.measureProgressive ? ensureLocalCard() : null;
+  const shadow = shadowLocal
     ? {
-        supported: localAttempt.supported,
-        ms: localAttempt.localCardMs,
-        earliestSupportedMs: localAttempt.supported ? Math.round(performance.now() - t0) : null as number | null,
-        say: localAttempt.say,
+        supported: shadowLocal.supported,
+        ms: shadowLocal.localCardMs,
+        earliestSupportedMs: shadowLocal.supported ? Math.round(performance.now() - t0) : (null as number | null),
+        say: shadowLocal.say,
       }
     : { supported: false, ms: 0, earliestSupportedMs: null as number | null, say: null as string | null };
 

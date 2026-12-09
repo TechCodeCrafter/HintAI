@@ -490,12 +490,19 @@ test("with no code window the stage is skipped and the cited-line stages answer 
       without.calls.map((call) => [call.policy, call.prompt]),
       name,
     );
-    // Silent either way, with nothing spent. Only the reason differs: it names the code and what stopped it.
     assert.deepEqual(apartFromReason(withIntent.routed), apartFromReason(without.routed), name);
-    assert.equal(withIntent.routed.tier, "silent", name);
-    assert.equal(withIntent.routed.card.silence, "not-explained", name);
-    assert.equal(withIntent.routed.card.reason, reason, name);
-    assert.equal(without.routed.card.silence, "not-stated", name);
+    // A document-led question stays with the cited-line silence. A missing
+    // source file is the failed explanation, and that reason names the code.
+    if (skipped === "top-hit-not-code") {
+      assert.equal(withIntent.routed.tier, "silent", name);
+      assert.equal(withIntent.routed.card.silence, without.routed.card.silence, name);
+      assert.equal(withIntent.routed.card.reason, without.routed.card.reason, name);
+    } else {
+      assert.equal(withIntent.routed.tier, "silent", name);
+      assert.equal(withIntent.routed.card.silence, "not-explained", name);
+      assert.equal(withIntent.routed.card.reason, reason, name);
+      assert.equal(without.routed.card.silence, "not-stated", name);
+    }
   }
 
   // Where the cited-line stages have an answer, it is the card, word for word, and nothing is said about explaining.
