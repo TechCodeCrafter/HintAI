@@ -57,7 +57,9 @@ test("before any question the screens say what the loop is, and after it the rec
   await expect(page.getByTestId("card").getByTestId("card-reason")).toHaveText(
     `${CARD_EMPTY_LINE} ${SECOND_SCREEN_LINE}`,
   );
+  await page.getByTestId("session-settings").click();
   await expect(page.getByTestId("session-receipt-open")).toBeDisabled();
+  await page.keyboard.press("Escape");
 
   await page.getByTestId("search-details-toggle").click();
   const outcome = page.getByTestId("search-details").getByTestId("search-details-outcome");
@@ -89,6 +91,7 @@ test("before any question the screens say what the loop is, and after it the rec
   await expect(outcome).not.toHaveText("Answered from cited statement");
 
   // The receipt lists all three, each with its outcome.
+  await page.getByTestId("session-settings").click();
   await page.getByTestId("session-receipt-open").click();
   const receipt = page.getByTestId("session-receipt-panel");
   await expect(receipt.getByTestId("session-receipt-tally")).toContainText(
@@ -146,6 +149,7 @@ test("a space a person loaded offers no canned questions, and its receipt shows 
   const silent = await ask(page, "What is this project about?");
   expect(silent.say).toBeNull();
 
+  await page.getByTestId("session-settings").click();
   await page.getByTestId("session-receipt-open").click();
   const receipt = page.getByTestId("session-receipt-panel");
   await expect(receipt.getByTestId("session-receipt-tally")).toContainText(

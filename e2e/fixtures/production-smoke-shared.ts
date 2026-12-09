@@ -143,6 +143,7 @@ export const SMOKE_STEP_ORDER = [
  * Does not click the blob download control — safe for persistent Chrome profiles.
  */
 export async function collectSmokeDiagnostics(page: Page): Promise<string> {
+  await page.getByTestId("session-settings").click();
   const exportButton = page.getByTestId("export-beta-diagnostics");
   await expect(exportButton).toBeVisible();
   await expect(exportButton).toBeEnabled();
