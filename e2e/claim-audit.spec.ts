@@ -43,6 +43,7 @@ test("Listen admits claims without Search, and Search only updates the Card", as
   await page.evaluate(() => {
     window.useMeetHint?.getState().setSubscription?.("pro");
   });
+  await page.getByTestId("session-settings").click();
   await page.getByTestId("audit-meeting").click();
   await expect(page.getByTestId("claim-monitor").getByTestId("claim-row")).toContainText("capped at three");
 });

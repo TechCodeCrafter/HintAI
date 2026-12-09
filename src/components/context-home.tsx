@@ -33,6 +33,7 @@ export function ContextHome() {
   const [collapsed, setCollapsed] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [navSection, setNavSection] = useState<"home" | "knowledge">("home");
 
   async function reload() {
     try {
@@ -99,17 +100,38 @@ export function ContextHome() {
     });
   }
 
-  function scrollToId(id: string) {
-    const target = document.getElementById(id);
-    if (!target) return;
-    const scroller = document.scrollingElement ?? document.documentElement;
-    const top = target.getBoundingClientRect().top + scroller.scrollTop - 24;
-    scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  function reveal(id: string) {
+    document.getElementById(id)?.scrollIntoView({ block: "start" });
   }
+
+  function goHome() {
+    setNavOpen(false);
+    setNavSection("home");
+    if (window.location.pathname !== "/home" || window.location.hash) {
+      void navigate({ to: "/home" });
+    }
+    reveal("dash-content");
+    window.scrollTo(0, 0);
+  }
+
+  function showKnowledge() {
+    setNavOpen(false);
+    setNavSection("knowledge");
+    reveal("knowledge-spaces");
+    const next = `${window.location.pathname}#knowledge-spaces`;
+    if (`${window.location.pathname}${window.location.hash}` !== next) {
+      window.history.replaceState(window.history.state, "", next);
+    }
+  }
+
+  const selected = spaces?.find((item) => item.space.id === selectedId) ?? null;
+  const ready = Boolean(selected && selected.status === "ready" && spaceHasSources(selected));
+  const accountLabel = user?.primaryEmail || user?.displayName?.trim() || "Personal workspace";
 
   function focusAsk() {
     setNavOpen(false);
-    scrollToId("ask");
+    setNavSection("home");
+    reveal("ask");
     const field =
       document.getElementById("dash-composer") ??
       document.querySelector<HTMLElement>('[data-testid="search-input"]');
@@ -122,30 +144,13 @@ export function ContextHome() {
     void navigate({ to: "/context/$id", params: { id } });
   }
 
-  function showKnowledge() {
-    setNavOpen(false);
-    scrollToId("knowledge-spaces");
-    if (window.location.hash !== "#knowledge-spaces") {
-      void navigate({ to: "/home", hash: "knowledge-spaces", replace: true });
-    }
-  }
-
-  const selected = spaces?.find((item) => item.space.id === selectedId) ?? null;
-  const ready = Boolean(selected && selected.status === "ready" && spaceHasSources(selected));
-  const accountLabel = user?.primaryEmail || user?.displayName?.trim() || "Personal workspace";
-
   function openAsk() {
     setNavOpen(false);
     if (!selected) {
-      focusAsk();
+      setCreateOpen(true);
       return;
     }
-    const id = selected.space.id;
-    if (selected.status === "ready" && spaceHasSources(selected)) {
-      void navigate({ to: "/context/$id/ask", params: { id } });
-      return;
-    }
-    void navigate({ to: "/context/$id", params: { id } });
+    void navigate({ to: "/context/$id/ask", params: { id: selected.space.id } });
   }
 
   function submitQuestion(event: FormEvent) {
@@ -218,27 +223,15 @@ export function ContextHome() {
         </button>
 
         <nav id="home-nav" className="dash-nav" aria-label="MeetHint">
-          <Link
-            to="/home"
-            className="dash-nav-link"
-            aria-current="page"
-            onClick={(event) => {
-              setNavOpen(false);
-              if (window.location.pathname === "/home") {
-                event.preventDefault();
-                const scroller = document.scrollingElement ?? document.documentElement;
-                scroller.scrollTo({ top: 0, behavior: "smooth" });
-              }
-            }}
-          >
+          <button type="button" className="dash-nav-link" aria-current={navSection === "home" ? "page" : undefined} onClick={goHome}>
             <House aria-hidden className="size-4" />
             <span className="dash-label">Home</span>
-          </Link>
+          </button>
           <button type="button" className="dash-nav-link" onClick={openAsk}>
             <Sparkles aria-hidden className="size-4" />
             <span className="dash-label">Ask Hint</span>
           </button>
-          <button type="button" className="dash-nav-link" onClick={showKnowledge}>
+          <button type="button" className="dash-nav-link" aria-current={navSection === "knowledge" ? "page" : undefined} onClick={showKnowledge}>
             <Folder aria-hidden className="size-4" />
             <span className="dash-label">Knowledge</span>
           </button>

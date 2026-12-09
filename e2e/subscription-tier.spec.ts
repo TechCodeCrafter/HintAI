@@ -9,6 +9,7 @@ test("free chrome has no mode tabs; Audit opens the waitlist", async ({ page }) 
   await expect(page.getByTestId("mode-synthesize")).toHaveCount(0);
   await expect(page.getByTestId("mode-audit")).toHaveCount(0);
 
+  await page.getByTestId("session-settings").click();
   await page.getByTestId("audit-meeting").click();
   const modal = page.getByTestId("upgrade-modal");
   await expect(modal).toBeVisible();
@@ -23,6 +24,7 @@ test("free chrome has no mode tabs; Audit opens the waitlist", async ({ page }) 
   await page.evaluate(() => {
     window.useMeetHint?.getState().setSubscription?.("pro");
   });
+  await page.getByTestId("session-settings").click();
   await page.getByTestId("audit-meeting").click();
   await expect(page.getByTestId("upgrade-modal")).toHaveCount(0);
   await expect(page.getByTestId("claim-monitor")).toBeVisible();

@@ -72,8 +72,9 @@ for (const viewport of VIEWPORTS) {
 
     if (viewport.width < 1024) {
       await expect(page.getByRole("navigation", { name: "Cockpit panes" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Room", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Knowledge", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Answer", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Evidence", exact: true })).toBeVisible();
     }
 
     await scanA11y(page, `cockpit ${viewport.name}`);

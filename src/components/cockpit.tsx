@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
 import {
   Calendar,
@@ -103,12 +104,36 @@ import { ListenButton } from "@/components/listen-button";
 import { LexicalOnlyNote } from "@/components/lexical-only-note";
 import { CARD_EMPTY_LINE, LOOP_LINE, QUESTION_PLACEHOLDER, SECOND_SCREEN_LINE } from "@/lib/product-loop";
 import { CodeHeavyHint } from "@/components/code-heavy-hint";
-import { IndexSummaryNote } from "@/components/index-summary-note";
+import { IndexSummaryNote, SkippedGroups } from "@/components/index-summary-note";
+import { useIndexSkipped } from "@/components/use-index-skipped";
 import { SourceFileList } from "@/components/source-file-list";
 import { useIndexedFileCount } from "@/components/use-indexed-file-count";
 import { useFileWatcher } from "@/lib/watcher/use-file-watcher";
 
 type MobilePane = "repo" | "room" | "card";
+
+type SessionPhase =
+  | "idle"
+  | "listening"
+  | "question"
+  | "retrieving"
+  | "answer"
+  | "reasoned"
+  | "insufficient"
+  | "paused"
+  | "error";
+
+const PHASE_LABEL: Record<SessionPhase, string> = {
+  idle: "Idle",
+  listening: "Listening",
+  question: "Question detected",
+  retrieving: "Retrieving",
+  answer: "Source-backed answer",
+  reasoned: "General reasoning",
+  insufficient: "Insufficient evidence",
+  paused: "Paused",
+  error: "Error",
+};
 
 export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   const armed = useMeetHint((s) => s.armed);
@@ -169,7 +194,16 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
     },
     [],
   );
-  const [mobilePane, setMobilePane] = useState<MobilePane>("room");
+  const searching = useMeetHint((s) => s.searching);
+  const heardQuestion = useMeetHint((s) => s.heardQuestion);
+  const [mobilePane, setMobilePane] = useState<MobilePane>("card");
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [leftPane, setLeftPane] = useState(22);
+  const [rightPane, setRightPane] = useState(28);
+  const [hideKnowledge, setHideKnowledge] = useState(false);
+  const [hideEvidence, setHideEvidence] = useState(false);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
   const [adding, setAdding] = useState(false);
   // Until boot finishes, the store may still hold the demo pack or the last
   // space, so an add would land in the wrong place.
@@ -190,7 +224,55 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
   );
   const demo = pack.id === "northstar-payments";
   const onDemoPack = demo;
-  const statusLabel = live ? "Listening" : "Idle";
+  const backed = Boolean(card?.say && cardUsedEvidence(card));
+  const phase: SessionPhase =
+    listenError || contextStatus === "error"
+      ? "error"
+      : playing
+        ? "paused"
+        : searching
+          ? "retrieving"
+          : backed
+            ? "answer"
+            : card?.say
+              ? "reasoned"
+              : card?.silence || (card && !card.say && card.reason)
+                ? "insufficient"
+                : cueSearch || heardQuestion
+                  ? "question"
+                  : live
+                    ? "listening"
+                    : "idle";
+  const phaseLabel = PHASE_LABEL[phase];
+  const statusLabel = phaseLabel;
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!toolsRef.current?.contains(event.target as Node)) setToolsOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setToolsOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [toolsOpen]);
+
+  function dragPane(side: "left" | "right", dx: number) {
+    const width = gridRef.current?.clientWidth || 1;
+    const delta = (dx / width) * 100;
+    if (side === "left") {
+      setHideKnowledge(false);
+      setLeftPane((value) => Math.min(40, Math.max(16, value + delta)));
+    } else {
+      setHideEvidence(false);
+      setRightPane((value) => Math.min(46, Math.max(18, value - delta)));
+    }
+  }
   const searchReady = contextStatus === "ready";
   const ingestNote =
     ingestProgress && ingestProgress.phase !== "ready"
@@ -405,25 +487,40 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
     <div
       className="cockpit-shell text-fg"
       data-testid="cockpit"
+      data-phase={phase}
       data-context-status={contextStatus}
       data-space-id={activeSpaceId ?? undefined}
       data-source-count={authorizedSourceIds.length || undefined}
       data-context-updating={contextUpdating ? "true" : undefined}
       data-booted={booted ? "true" : undefined}
+      style={
+        {
+          "--live-left": hideKnowledge || overlay ? "0px" : `${leftPane}%`,
+          "--live-right": hideEvidence ? "0px" : `${rightPane}%`,
+        } as CSSProperties
+      }
     >
-      <header className="cockpit-glass-bar shrink-0 px-5 md:px-8">
+      <header className="cockpit-glass-bar shrink-0">
         <div className="cockpit-header">
           <div className="cockpit-brand">
             <Link
               to="/home"
               data-testid="cockpit-home-link"
               title="Knowledge Spaces home"
-              className="flex min-w-0 items-center gap-3 rounded-sm text-fg hover:bg-hover/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="live-brand"
             >
               <MeetHintMark className="cockpit-mark" />
-              <span className="brand-word">Hint</span>
+              <span className="brand-word">MeetHint</span>
             </Link>
-            <StatusDot on={live} down={false} label={statusLabel} live={live} />
+            <SpaceSwitcher
+              onOpenFolder={() => {
+                folderIntent.current = "new";
+                void folderPicker.offerFolder();
+              }}
+            />
+            <span className="live-phase" data-phase={phase}>
+              <StatusDot on={phase === "answer" || live} down={phase === "error"} label={phaseLabel} live={live || phase === "retrieving"} />
+            </span>
             {statusNote ? (
               <span
                 className="cockpit-note hidden min-w-0 truncate text-[13px] text-body xl:inline"
@@ -432,17 +529,9 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
                 {statusNote}
               </span>
             ) : null}
-            <Button
-              size="sm"
-              disabled={!searchReady}
-              onClick={() => void search()}
-              className={cn("ml-auto md:hidden", cueSearch && "ring-1 ring-accent/50")}
-            >
-              <Search className="size-4" />
-              Search
-            </Button>
           </div>
           <div className="cockpit-cluster" role="group" aria-label="Session">
+            <IndexChip />
             <ListenButton
               live={live}
               onStart={toggleHear}
@@ -451,147 +540,155 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
                 disarm();
               }}
             />
-            <Button
-              variant="quiet"
-              size="sm"
-              aria-pressed={autoAnswer}
-              aria-label={autoAnswer ? "Auto answer on" : "Auto answer off"}
-              title="When they ask about this folder, the answer fills"
-              disabled={!searchReady}
-              className={autoAnswer ? "border-transparent bg-accent-soft text-fg" : undefined}
-              onClick={() => setAutoAnswer(!autoAnswer)}
-            >
-              <span
-                className={cn("size-1.5 rounded-full", autoAnswer ? "bg-accent" : "bg-gutter")}
-                aria-hidden="true"
-              />
-              <span className="hidden lg:inline">Auto answer</span>
-            </Button>
-            {fileWatcher.hasHandle ? (
+            <div ref={toolsRef} className="relative">
               <Button
                 variant="quiet"
                 size="sm"
-                data-testid="watcher-toggle"
-                aria-pressed={fileWatcher.enabled}
-                aria-label={fileWatcher.enabled ? "File watcher on" : "File watcher off"}
-                title="Auto re-index when files change"
-                disabled={!searchReady}
-                className={fileWatcher.enabled ? "border-transparent bg-accent-soft text-fg" : undefined}
-                onClick={fileWatcher.toggle}
+                data-testid="session-settings"
+                aria-label="Session settings"
+                aria-haspopup="menu"
+                aria-expanded={toolsOpen}
+                onClick={() => setToolsOpen((value) => !value)}
               >
-                <Eye className="size-4" />
-                <span className="hidden lg:inline">Watch</span>
+                <MoreHorizontal className="size-4" />
               </Button>
-            ) : null}
-            <Button
-              variant="quiet"
-              size="sm"
-              data-testid="allow-reasoning-toggle"
-              aria-pressed={allowTypedReasoning}
-              aria-label={allowTypedReasoning ? "General reasoning on" : "General reasoning off"}
-              title="When files have no answer, offer general reasoning for typed questions (not live meetings)"
-              disabled={!searchReady}
-              className={allowTypedReasoning ? "border-transparent bg-accent-soft text-fg" : undefined}
-              onClick={() => setAllowTypedReasoning(!allowTypedReasoning)}
-            >
-              <span
-                className={cn("size-1.5 rounded-full", allowTypedReasoning ? "bg-accent" : "bg-gutter")}
-                aria-hidden="true"
-              />
-              <span className="hidden lg:inline">General reasoning</span>
-            </Button>
-            <Button
-              variant="quiet"
-              size="sm"
-              data-testid="audit-meeting"
-              aria-pressed={auditOpen}
-              aria-label="Audit this meeting"
-              title="Review claims after the meeting"
-              disabled={!searchReady}
-              className={auditOpen ? "border-transparent bg-accent-soft text-fg" : undefined}
-              onClick={() => void openAudit()}
-            >
-              <ClipboardList className="size-4" />
-              <span className="hidden lg:inline">Audit</span>
-            </Button>
-            <Button
-              variant="quiet"
-              size="sm"
-              data-testid="session-receipt-open"
-              aria-label="Session receipt"
-              title="Each question from this session: answered from a cited statement, or silent"
-              disabled={answerHistory.length === 0}
-              onClick={() => setReceiptOpen(true)}
-            >
-              <ClipboardList className="size-4" />
-              <span className="hidden lg:inline">Receipt</span>
-            </Button>
-            <Button
-              variant="quiet"
-              size="sm"
-              data-testid="export-beta-diagnostics"
-              aria-label="Export beta diagnostics"
-              title="Download privacy-safe diagnostics for support"
-              disabled={!searchReady}
-              onClick={() => downloadBetaDiagnostics()}
-            >
-              <Download className="size-4" />
-              <span className="hidden lg:inline">Diagnostics</span>
-            </Button>
-            {isFlightRecorder() ? (
-              <Button
-                variant="quiet"
-                size="sm"
-                data-testid="export-flight-log"
-                aria-label="Export session flight log"
-                title="Download local answer telemetry (debug)"
-                disabled={!searchReady}
-                onClick={() => downloadFlightLog()}
-              >
-                <Download className="size-4" />
-                <span className="hidden lg:inline">Export log</span>
-              </Button>
-            ) : null}
-          </div>
-          <div className="cockpit-pack">
-            <IndexChip />
-            <SpaceSwitcher
-              onOpenFolder={() => {
-                folderIntent.current = "new";
-                void folderPicker.offerFolder();
-              }}
-            />
-            <AddMaterial
-              busy={adding || !booted || folderPicker.reading}
-              onOpenFolder={() => {
-                folderIntent.current = "add";
-                void folderPicker.offerFolder();
-              }}
-              filesRef={filesRef}
-              pdfRef={pdfRef}
-            />
-            <div className="cockpit-utils">
-              <UtilityLinks
-                overlay={overlay}
-                demo={demo}
-                playing={playing}
-                onOverlay={() => setOverlay(!overlay)}
-                onReview={playing ? stopMeeting : playMeeting}
-                onKeys={() => setKeysOpen(true)}
-                onActivityLog={() => setActivityLogOpen(true)}
-              />
+              {toolsOpen ? (
+                <div className="context-menu live-tools" role="menu" aria-label="Session settings">
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={autoAnswer}
+                    className="context-option"
+                    disabled={!searchReady}
+                    onClick={() => setAutoAnswer(!autoAnswer)}
+                  >
+                    Auto answer
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    className="context-option"
+                    data-testid="allow-reasoning-toggle"
+                    aria-checked={allowTypedReasoning}
+                    disabled={!searchReady}
+                    onClick={() => setAllowTypedReasoning(!allowTypedReasoning)}
+                  >
+                    General reasoning
+                  </button>
+                  {fileWatcher.hasHandle ? (
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      className="context-option"
+                      data-testid="watcher-toggle"
+                      aria-checked={fileWatcher.enabled}
+                      disabled={!searchReady}
+                      onClick={fileWatcher.toggle}
+                    >
+                      Watch files
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="context-option"
+                    data-testid="audit-meeting"
+                    aria-pressed={auditOpen}
+                    disabled={!searchReady}
+                    onClick={() => {
+                      setToolsOpen(false);
+                      void openAudit();
+                    }}
+                  >
+                    Audit
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="context-option"
+                    data-testid="session-receipt-open"
+                    disabled={answerHistory.length === 0}
+                    onClick={() => {
+                      setToolsOpen(false);
+                      setReceiptOpen(true);
+                    }}
+                  >
+                    Receipt
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="context-option"
+                    data-testid="export-beta-diagnostics"
+                    disabled={!searchReady}
+                    onClick={() => downloadBetaDiagnostics()}
+                  >
+                    Diagnostics
+                  </button>
+                  {isFlightRecorder() ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="context-option"
+                      data-testid="export-flight-log"
+                      disabled={!searchReady}
+                      onClick={() => downloadFlightLog()}
+                    >
+                      Export log
+                    </button>
+                  ) : null}
+                  <ModelPicker subscription={subscription} value={selectedModelId} onChange={setSelectedModelId} />
+                  <button type="button" role="menuitem" className="context-option" onClick={() => { setToolsOpen(false); setKeysOpen(true); }}>
+                    API key
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="context-option"
+                    data-testid="activity-log-open"
+                    onClick={() => { setToolsOpen(false); setActivityLogOpen(true); }}
+                  >
+                    Activity log
+                  </button>
+                  <a
+                    href="/app?overlay=1"
+                    target="_blank"
+                    rel="noreferrer"
+                    role="menuitem"
+                    className="context-option"
+                    data-testid="live-window-link"
+                    onClick={(event) => {
+                      setToolsOpen(false);
+                      openLiveWindowFromLink(event);
+                    }}
+                  >
+                    Live window
+                  </a>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="context-option"
+                    onClick={() => { setToolsOpen(false); setOverlay(!overlay); }}
+                  >
+                    {overlay ? "Full workspace" : "Focus mode"}
+                  </button>
+                  <Link to="/home" role="menuitem" className="context-option" data-testid="cockpit-nav-home" onClick={() => setToolsOpen(false)}>
+                    Knowledge Spaces
+                  </Link>
+                  {demo ? (
+                    <button type="button" role="menuitem" className="context-option" onClick={() => { setToolsOpen(false); playing ? stopMeeting() : playMeeting(); }}>
+                      {playing ? "Stop review" : "Play review"}
+                    </button>
+                  ) : null}
+                  <StandupButton className="context-option" />
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-xs text-muted">Appearance</span>
+                    <ThemeToggle className="size-11 rounded-sm" />
+                  </div>
+                  <AuthChrome />
+                </div>
+              ) : null}
             </div>
-            <UtilityMenu
-              className="md:hidden"
-              overlay={overlay}
-              demo={demo}
-              playing={playing}
-              onOverlay={() => setOverlay(!overlay)}
-              onReview={playing ? stopMeeting : playMeeting}
-              onAudit={() => void openAudit()}
-              onKeys={() => setKeysOpen(true)}
-              onActivityLog={() => setActivityLogOpen(true)}
-            />
           </div>
           <FolderPickerFields
             picker={folderPicker}
@@ -703,7 +800,9 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
         )}
         aria-label="Cockpit panes"
       >
-        <PaneTab active={mobilePane === "room"} onClick={() => setMobilePane("room")} label="Room" />
+        {overlay ? null : (
+          <PaneTab active={mobilePane === "repo"} onClick={() => setMobilePane("repo")} label="Knowledge" />
+        )}
         <PaneTab
           active={mobilePane === "card"}
           onClick={() => setMobilePane("card")}
@@ -711,9 +810,7 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
           mark={Boolean(card?.say)}
           pulse={Boolean(card?.say) && mobilePane !== "card"}
         />
-        {overlay ? null : (
-          <PaneTab active={mobilePane === "repo"} onClick={() => setMobilePane("repo")} label="Files" />
-        )}
+        <PaneTab active={mobilePane === "room"} onClick={() => setMobilePane("room")} label="Evidence" />
       </nav>
 
       {card?.say && mobilePane === "room" ? (
@@ -732,10 +829,13 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
         data-files={mobilePane === "repo" ? "open" : undefined}
       >
       <div
+        ref={gridRef}
         className="cockpit-grid"
         data-mode={overlay ? "overlay" : "cockpit"}
         data-audit={auditOpen ? "on" : undefined}
         data-files={mobilePane === "repo" ? "open" : undefined}
+        data-knowledge={hideKnowledge ? "closed" : "open"}
+        data-evidence={hideEvidence ? "closed" : "open"}
       >
         {auditOpen && currentMeeting ? (
           <div className="cockpit-pane claim-monitor-pane max-md:hidden" data-pane="audit">
@@ -744,29 +844,32 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
         ) : null}
         {overlay ? null : (
           <div
-            className={cn("cockpit-pane", mobilePane !== "repo" && "max-md:hidden")}
+            className={cn("cockpit-pane", mobilePane !== "repo" && "max-md:hidden", hideKnowledge && "lg:hidden")}
             data-pane="repo"
             data-active={mobilePane === "repo" ? "true" : undefined}
           >
-            <RepoPane reveal={citeReveal} looked={looked} />
+            <RepoPane
+              part="explorer"
+              reveal={citeReveal}
+              looked={looked}
+              onCollapse={() => setHideKnowledge(true)}
+              tools={
+                <AddMaterial
+                  busy={adding || !booted || folderPicker.reading}
+                  onOpenFolder={() => {
+                    folderIntent.current = "add";
+                    void folderPicker.offerFolder();
+                  }}
+                  filesRef={filesRef}
+                  pdfRef={pdfRef}
+                />
+              }
+            />
           </div>
         )}
-        <div
-          className={cn("cockpit-pane", mobilePane !== "room" && "max-md:hidden")}
-          data-pane="room"
-          data-active={mobilePane === "room" ? "true" : undefined}
-        >
-          <TranscriptPane
-            active={live && !card?.query}
-            extras={
-              <ModelPicker
-                subscription={subscription}
-                value={selectedModelId}
-                onChange={setSelectedModelId}
-              />
-            }
-          />
-        </div>
+        {!overlay ? (
+          <PaneSplit label="Resize knowledge" onDrag={(dx) => dragPane("left", dx)} />
+        ) : null}
         <div
           className={cn("cockpit-pane cockpit-card-col", mobilePane !== "card" && "max-md:hidden")}
           data-pane="card"
@@ -780,7 +883,33 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
             active={Boolean(card?.query)}
             onKeys={() => setKeysOpen(true)}
           />
+          <div id="live-composer" className="live-composer" />
         </div>
+        {!overlay ? (
+          <PaneSplit label="Resize evidence" onDrag={(dx) => dragPane("right", dx)} />
+        ) : null}
+        <div
+          className={cn("cockpit-pane", mobilePane !== "room" && "max-md:hidden", hideEvidence && "lg:hidden")}
+          data-pane="room"
+          data-active={mobilePane === "room" ? "true" : undefined}
+        >
+          <div className="live-evidence">
+            {overlay ? null : (
+              <RepoPane part="preview" reveal={citeReveal} looked={looked} onCollapse={() => setHideEvidence(true)} />
+            )}
+            <TranscriptPane active={live && !card?.query} extras={null} />
+          </div>
+        </div>
+        {hideKnowledge && !overlay ? (
+          <button type="button" className="live-reopen live-reopen-left" onClick={() => setHideKnowledge(false)}>
+            Knowledge
+          </button>
+        ) : null}
+        {hideEvidence ? (
+          <button type="button" className="live-reopen live-reopen-right" onClick={() => setHideEvidence(false)}>
+            Evidence
+          </button>
+        ) : null}
       </div>
       </main>
       {keysOpen ? <ApiKeySettings onClose={() => setKeysOpen(false)} /> : null}
@@ -1089,243 +1218,6 @@ function openLiveWindowFromLink(event: React.MouseEvent<HTMLAnchorElement>) {
   if (openLiveWindow()) event.preventDefault();
 }
 
-function UtilityLinks({
-  overlay,
-  demo,
-  playing,
-  onOverlay,
-  onReview,
-  onKeys,
-  onActivityLog,
-}: {
-  overlay: boolean;
-  demo: boolean;
-  playing: boolean;
-  onOverlay: () => void;
-  onReview: () => void;
-  onKeys: () => void;
-  onActivityLog: () => void;
-}) {
-  return (
-    <>
-      <Link
-        to="/home"
-        className="cockpit-icon"
-        aria-label="Knowledge Spaces home"
-        title="Knowledge Spaces home"
-        data-testid="cockpit-nav-home"
-      >
-        <Home className="size-4" />
-      </Link>
-      <button
-        type="button"
-        className="cockpit-icon"
-        aria-label="Activity log"
-        title="Activity log"
-        data-testid="activity-log-open-desktop"
-        onClick={onActivityLog}
-      >
-        <Calendar className="size-4" />
-      </button>
-      <button
-        type="button"
-        className="cockpit-icon"
-        aria-label="API keys"
-        title="API keys"
-        onClick={onKeys}
-      >
-        <KeyRound className="size-4" />
-      </button>
-      <a
-        href="/app?overlay=1"
-        target="_blank"
-        rel="noreferrer"
-        aria-label="Live window"
-        title="Live window"
-        className="cockpit-icon"
-        data-testid="live-window-link"
-        onClick={openLiveWindowFromLink}
-      >
-        <ExternalLink className="size-4" />
-      </a>
-      <button
-        type="button"
-        className="cockpit-icon"
-        aria-label={overlay ? "Cockpit" : "Overlay"}
-        title={overlay ? "Cockpit" : "Overlay"}
-        onClick={onOverlay}
-      >
-        <Minimize2 className="size-4" />
-      </button>
-      {demo ? (
-        <button
-          type="button"
-          className="cockpit-icon"
-          aria-label={playing ? "Stop" : "Play review"}
-          title={playing ? "Stop" : "Play review"}
-          onClick={onReview}
-        >
-          {playing ? <Square className="size-4" /> : <Play className="size-4" />}
-        </button>
-      ) : null}
-      <StandupButton className="cockpit-icon" iconOnly />
-      <AuthChrome />
-      <ThemeToggle className="cockpit-icon border-transparent" />
-    </>
-  );
-}
-
-function UtilityMenu({
-  className,
-  overlay,
-  demo,
-  playing,
-  onOverlay,
-  onReview,
-  onAudit,
-  onKeys,
-  onActivityLog,
-}: {
-  className?: string;
-  overlay: boolean;
-  demo: boolean;
-  playing: boolean;
-  onOverlay: () => void;
-  onReview: () => void;
-  onAudit: () => void;
-  onKeys: () => void;
-  onActivityLog: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointer);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onPointer);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div ref={rootRef} className={cn("relative", className)}>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label="More"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <MoreHorizontal className="size-4" />
-      </Button>
-      {open ? (
-        <div className="context-menu" role="menu" aria-label="More">
-          <Link
-            to="/home"
-            role="menuitem"
-            className="context-option"
-            onClick={() => setOpen(false)}
-          >
-            <Home className="size-3.5 shrink-0" />
-            Knowledge Spaces home
-          </Link>
-          <a
-            href="/app?overlay=1"
-            target="_blank"
-            rel="noreferrer"
-            role="menuitem"
-            className="context-option"
-            onClick={(event) => {
-              setOpen(false);
-              openLiveWindowFromLink(event);
-            }}
-          >
-            <ExternalLink className="size-3.5 shrink-0" />
-            Live window
-          </a>
-          <button
-            type="button"
-            role="menuitem"
-            className="context-option"
-            onClick={() => {
-              setOpen(false);
-              onOverlay();
-            }}
-          >
-            <Minimize2 className="size-3.5 shrink-0" />
-            {overlay ? "Cockpit" : "Overlay"}
-          </button>
-          {demo ? (
-            <button
-              type="button"
-              role="menuitem"
-              className="context-option"
-              onClick={() => {
-                setOpen(false);
-                onReview();
-              }}
-            >
-              {playing ? <Square className="size-3.5 shrink-0" /> : <Play className="size-3.5 shrink-0" />}
-              {playing ? "Stop" : "Play review"}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            role="menuitem"
-            className="context-option"
-            onClick={() => {
-              setOpen(false);
-              onAudit();
-            }}
-          >
-            <ClipboardList className="size-3.5 shrink-0" />
-            Audit this meeting
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="context-option"
-            data-testid="activity-log-open"
-            onClick={() => {
-              setOpen(false);
-              onActivityLog();
-            }}
-          >
-            <Calendar className="size-3.5 shrink-0" />
-            Activity log
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="context-option"
-            onClick={() => {
-              setOpen(false);
-              onKeys();
-            }}
-          >
-            <KeyRound className="size-3.5 shrink-0" />
-            API keys
-          </button>
-          <StandupButton className="context-option" />
-          <div className="flex items-center justify-between gap-2 px-3 py-2">
-            <span className="text-xs text-muted">Theme</span>
-            <ThemeToggle className="size-11 rounded-sm" />
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function MobileAnswerPeek({ say, onOpen }: { say: string; onOpen: () => void }) {
   const preview = say.length > 120 ? `${say.slice(0, 117).trim()}…` : say;
   return (
@@ -1339,6 +1231,27 @@ function MobileAnswerPeek({ say, onOpen }: { say: string; onOpen: () => void }) 
       <span className="min-w-0 flex-1 truncate text-sm leading-snug">{preview}</span>
       <span className="shrink-0 text-sm font-semibold text-accent">View</span>
     </button>
+  );
+}
+
+function PaneSplit({ label, onDrag }: { label: string; onDrag: (dx: number) => void }) {
+  const last = useRef(0);
+  return (
+    <div
+      className="live-split"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      onPointerDown={(event) => {
+        last.current = event.clientX;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        onDrag(event.clientX - last.current);
+        last.current = event.clientX;
+      }}
+    />
   );
 }
 
@@ -1428,7 +1341,19 @@ function ProofLine() {
 
 const NO_PATTERNS: string[] = [];
 
-function RepoPane({ reveal = 0, looked: asked = null }: { reveal?: number; looked?: ConsideredFile | null }) {
+function RepoPane({
+  reveal = 0,
+  looked: asked = null,
+  part = "explorer",
+  tools = null,
+  onCollapse,
+}: {
+  reveal?: number;
+  looked?: ConsideredFile | null;
+  part?: "explorer" | "preview";
+  tools?: ReactNode;
+  onCollapse?: () => void;
+}) {
   const pack = useMeetHint((s) => s.pack);
   const sources = useMeetHint((s) => s.sources);
   const openFile = useMeetHint((s) => s.openFile);
@@ -1440,6 +1365,7 @@ function RepoPane({ reveal = 0, looked: asked = null }: { reveal?: number; looke
   const includeAllSourcesInSearch = useMeetHint((s) => s.includeAllSourcesInSearch);
   const card = useMeetHint((s) => s.card);
   const working = useMeetHint((s) => s.loadingFolder || s.contextStatus === "hydrating");
+  const indexed = useIndexSkipped();
   const [filter, setFilter] = useState("");
   const [excludeGlob, setExcludeGlob] = useState("");
   const excludePatterns = pack.excludePatterns ?? NO_PATTERNS;
@@ -1527,12 +1453,28 @@ function RepoPane({ reveal = 0, looked: asked = null }: { reveal?: number; looke
     preRef.current?.querySelector(`[data-line="${lookLine}"]`)?.scrollIntoView({ block: "start" });
   }, [lookLine, file?.path, reveal]);
 
+  if (part === "preview" && !file && !openDocument) {
+    return (
+      <section className="ground-panel">
+        <div className="ground-head">
+          <span className="ground-head-left">Supporting lines</span>
+          {onCollapse ? (
+            <button type="button" className="live-collapse" onClick={onCollapse} aria-label="Collapse evidence">
+              Hide
+            </button>
+          ) : null}
+        </div>
+        <p className="px-4 py-3 text-sm text-body">Citations open the supporting lines here.</p>
+      </section>
+    );
+  }
+
   if (!file && !openDocument && pdfs.length === 0) {
     return (
       <section className="ground-panel space-y-3 p-5">
         <p className="text-[15px] leading-relaxed text-body">Open a local folder to search your files.</p>
-        {/* A first load has no file list yet. Its progress still has to be somewhere. */}
         {working ? <IndexSummaryNote /> : null}
+        {tools}
       </section>
     );
   }
@@ -1542,16 +1484,28 @@ function RepoPane({ reveal = 0, looked: asked = null }: { reveal?: number; looke
       <div className="ground-head">
         <span className="ground-head-left">
           <FolderGit2 className="size-3.5 shrink-0 text-muted" />
-          <span className="truncate">{pack.name}</span>
+          <span className="truncate">{part === "preview" ? "Supporting lines" : pack.name}</span>
         </span>
         <span className="ground-status tabular-nums">
-          {sourceCount} {sourceCount === 1 ? "file" : "files"}
-          {excludedCount > 0 ? ` · ${excludedCount} excluded` : ""}
+          {part === "preview"
+            ? file?.path ?? "PDF"
+            : `${sourceCount} ${sourceCount === 1 ? "file" : "files"}${excludedCount > 0 ? ` · ${excludedCount} excluded` : ""}`}
         </span>
+        {onCollapse ? (
+          <button
+            type="button"
+            className="live-collapse"
+            onClick={onCollapse}
+            aria-label={part === "preview" ? "Collapse evidence" : "Collapse knowledge"}
+          >
+            Hide
+          </button>
+        ) : null}
       </div>
-      {weak ? (
+      {part === "explorer" && weak ? (
         <p className="px-3 pb-2 text-xs text-warn">Mostly CI/config. Open the src folder, then Search.</p>
       ) : null}
+      {part === "explorer" ? (
       <div className="px-4 pb-3">
         <SourcesExclusionAlert
           sources={sources}
@@ -1559,8 +1513,10 @@ function RepoPane({ reveal = 0, looked: asked = null }: { reveal?: number; looke
           onIncludeAll={() => void includeAllSourcesInSearch()}
         />
       </div>
-      <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(16rem,0.55fr)_minmax(0,1fr)] gap-4 overflow-hidden px-4 pb-4">
-        <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+      ) : null}
+      <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden px-4 pb-4", part === "preview" && "pt-3")}>
+        {part === "preview" ? null : (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Inside the file-list cell, so it takes its line from the list and
               the code viewer below keeps its height. */}
           <IndexSummaryNote className="mb-2 shrink-0" />
@@ -1621,6 +1577,28 @@ function RepoPane({ reveal = 0, looked: asked = null }: { reveal?: number; looke
             </ul>
           ) : null}
         </div>
+        )}
+        {part === "explorer" ? (
+          <div className="live-index-foot">
+            {indexed.busy ? null : (
+              <p className="tabular-nums">
+                {indexed.summary.filesIndexed.toLocaleString("en-US")} files indexed
+                <span> · </span>
+                {indexed.summary.chunkCount.toLocaleString("en-US")} chunks
+                <span> · </span>
+                {(indexed.failedCount + indexed.leftCount).toLocaleString("en-US")} skipped
+              </p>
+            )}
+            {!indexed.busy && indexed.failedCount + indexed.leftCount > 0 ? (
+              <details>
+                <summary>Skipped files</summary>
+                {indexed.failedCount > 0 ? <SkippedGroups groups={indexed.failedGroups} testId="live-skipped-failed" /> : null}
+                {indexed.leftCount > 0 ? <SkippedGroups groups={indexed.leftGroups} testId="live-skipped-left" /> : null}
+              </details>
+            ) : null}
+            {tools}
+          </div>
+        ) : (
         <div className="ground-code flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-testid="file-viewer">
           {openDocument ? (
             <PdfPane />
@@ -1666,6 +1644,7 @@ function RepoPane({ reveal = 0, looked: asked = null }: { reveal?: number; looke
             </>
           ) : null}
         </div>
+        )}
       </div>
     </section>
   );
@@ -1757,6 +1736,7 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
   const asked = useMeetHint((s) => s.card?.query ?? s.heardQuestion);
   const queryRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const [composerHost, setComposerHost] = useState<HTMLElement | null>(null);
   // How many finished utterances have already been added to the Question box.
   // null until mount, so earlier history is not dumped into the box.
   const consumedRef = useRef<number | null>(null);
@@ -1800,6 +1780,10 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
   const iframeHint =
     !iframeDismissed && (listenBlocked === "iframe" || framed) ? IFRAME_HINT : null;
   const listenHint = (asrNote && asrDismissed !== asrNote ? asrNote : null) || iframeHint;
+
+  useEffect(() => {
+    setComposerHost(document.getElementById("live-composer"));
+  }, []);
 
   useEffect(() => {
     setFramed(isFramed());
@@ -1876,7 +1860,7 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
     <section className="ground-panel" data-fit="content">
       <div className="ground-head">
         <span className="ground-head-left">
-          <span>Room</span>
+          <span>Transcript</span>
         </span>
         <span className="ground-status">
           {playing ? "Playing design review" : live ? "Listening" : "Idle"}
@@ -1935,7 +1919,9 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
           {live ? <HearMeter /> : null}
         </div>
         {extras}
-        <form
+        {composerHost
+          ? createPortal(
+              <form
           className="flex min-w-0 flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
@@ -1975,7 +1961,10 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
               Paste question
             </Button>
           </div>
-        </form>
+        </form>,
+                composerHost,
+              )
+          : null}
       </div>
     </section>
   );
