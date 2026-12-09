@@ -5,10 +5,10 @@ import { RequireAuth } from "@/components/require-auth";
 export const Route = createFileRoute("/home")({
   head: () => ({
     meta: [
-      { title: "Hint" },
+      { title: "Home | MeetHint" },
       {
         name: "description",
-        content: "Ask a question. The card is a cited line from a file, or empty.",
+        content: "Ask a question or start a live session from your Knowledge Spaces.",
       },
     ],
   }),
