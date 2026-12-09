@@ -9,6 +9,7 @@ import { MEETHINT_DESCRIPTION, MEETHINT_NAME, MEETHINT_TITLE } from "@/lib/brand
 import { MEETHINT_CANONICAL_URL, shareOgHeadMeta } from "@/lib/og/share-meta";
 import "../fonts.css";
 import "../styles/design-system.css";
+import "../styles/motion.css";
 import appCss from "../styles.css?url";
 
 function applyDocumentTheme() {

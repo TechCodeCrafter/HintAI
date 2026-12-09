@@ -57,3 +57,26 @@ export function applyHeard(utterances: Utterance[], event: HeardEvent, at: numbe
 export function newestFrom(utterances: Utterance[]): Utterance | undefined {
   return utterances.filter((u) => u.role === "them").at(-1);
 }
+
+/**
+ * The question box is the transcript. Each finished line is added once.
+ * A second pass that only lengthens the same line replaces it in place.
+ */
+export function foldTranscriptIntoQuery(current: string, line: string, previous?: string): string {
+  const spoken = line.trim();
+  const next = current.trim();
+  if (!spoken) return next;
+  const prior = previous?.trim() ?? "";
+  if (prior && next.endsWith(prior)) {
+    return `${next.slice(0, next.length - prior.length)}${spoken}`.trim();
+  }
+  if (next.endsWith(spoken)) return next;
+  return next ? `${next} ${spoken}` : spoken;
+}
+
+/** One owner for the microphone. Whisper when it booted. Browser captions only if it did not. */
+export function micTranscriber(whisperReady: boolean, captionsAvailable: boolean): "whisper" | "browser" | "none" {
+  if (whisperReady) return "whisper";
+  if (captionsAvailable) return "browser";
+  return "none";
+}

@@ -1,0 +1,78 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Geist";
+      src: url("../../assets/fonts/geist-latin.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: block;
+    }
+    #root { width: 1920px; height: 1080px; overflow: hidden; }
+    .clip { position: absolute; inset: 0; }
+    #win-ground { background: #0b0d12; }
+    #win-kicker {
+      position: absolute;
+      left: 140px;
+      top: 168px;
+      margin: 0;
+      color: #f4f6f8;
+      font-family: Geist, sans-serif;
+      font-weight: 560;
+      font-size: 64px;
+      letter-spacing: -0.04em;
+    }
+    #win-card {
+      position: absolute;
+      left: 140px;
+      top: 300px;
+      width: 1080px;
+      box-sizing: border-box;
+      padding: 36px 40px 32px;
+      border: 1px solid rgba(244, 246, 248, 0.16);
+      border-radius: 16px;
+      background: #12141b;
+    }
+    #win-body {
+      margin: 0;
+      color: #f4f6f8;
+      font-family: Geist, sans-serif;
+      font-weight: 400;
+      font-size: 36px;
+      line-height: 1.4;
+      letter-spacing: -0.025em;
+    }
+    #win-cite {
+      display: block;
+      margin-top: 22px;
+      color: #c8c8c8;
+      font-family: Geist, sans-serif;
+      font-weight: 500;
+      font-size: 28px;
+      font-variant-numeric: tabular-nums;
+    }
+    #win-cite span { color: #7047ff; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <div
+    id="root"
+    data-composition-id="02-answer"
+    data-start="0"
+    data-width="1920"
+    data-height="1080"
+    data-duration="7"
+  >
+    <section id="win-ground" class="clip" data-start="0" data-duration="7" data-track-index="0"></section>
+    <section id="win-stage" class="clip" data-start="0" data-duration="7" data-track-index="1" data-hold="true">
+      <p id="win-kicker">Say this.</p>
+      <article id="win-card">
+        <p id="win-body">Attempts are capped at three because the payment gateway stalls rather than failing fast, so a fourth attempt duplicates the settlement file instead of recovering it.</p>
+        <span id="win-cite">src/exporter/retry.ts:<span>4-6</span></span>
+      </article>
+    </section>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#win-card", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "power2.out" }, 0.35);
+    window.__timelines["02-answer"] = tl;
+  </script>
+</template>

@@ -127,7 +127,7 @@ import { indexWorking, type IndexActivity } from "@/lib/context/index-status";
 import type { IndexOptions } from "@/lib/context/chunk-index";
 import { DESIGN_REVIEW } from "@/lib/meeting/script";
 import type { Gate } from "@/lib/search/question";
-import { applyHeard, newestFrom } from "@/lib/listen/transcript-events";
+import { applyHeard, foldTranscriptIntoQuery, newestFrom } from "@/lib/listen/transcript-events";
 import { type GateRecord, gateRecords, recordGate } from "@/lib/search/gate-log";
 import {
   cleanCaption,
@@ -1809,9 +1809,18 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
   heard: (event) => {
     const { id, role } = event;
     // Identity is the audio event, never the words. See transcript-events.ts.
+    const before = get().utterances.find((item) => item.id === id)?.text;
     const outcome = applyHeard(get().utterances, event, Date.now());
     if (outcome.kind === "empty") return;
-    set({ utterances: outcome.utterances, liveDraft: "" });
+    const line = outcome.text;
+    const typedQuery = isTyping()
+      ? get().typedQuery
+      : outcome.kind === "appended"
+        ? foldTranscriptIntoQuery(get().typedQuery, line)
+        : outcome.kind === "rewritten"
+          ? foldTranscriptIntoQuery(get().typedQuery, line, before)
+          : get().typedQuery;
+    set({ utterances: outcome.utterances, liveDraft: "", typedQuery });
     if (outcome.kind === "appended" || outcome.kind === "rewritten") {
       const uttered = outcome.utterances.find((item) => item.id === id);
       if (uttered) void get().admitHeardClaim(uttered);
@@ -1883,7 +1892,6 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     if (!decision.question || repeat) return;
     set({ heardQuestion: decision.question, handledId: decision.candidateId });
     if (isTyping()) return;
-    set({ typedQuery: decision.question });
     if (state.autoAnswer && searchIsLive()) {
       void get().search(decision.question, { live: true, resolved: decision.verdict === "follow-up" });
     }

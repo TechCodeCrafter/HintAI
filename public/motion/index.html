@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MeetHint sales cut</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #13131c;
+        --fg: #f7f8fa;
+        --muted: #a7adba;
+        --line: rgba(255, 255, 255, 0.12);
+        --accent: #7047ff;
+        --card: #1b1b26;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #0e0e14;
+        color: var(--fg);
+        font-family: "Geist", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      }
+      .bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 16px 20px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .bar button, .bar a {
+        border: 1px solid var(--line);
+        background: transparent;
+        color: var(--fg);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font: inherit;
+        text-decoration: none;
+      }
+      .bar button[aria-pressed="true"] { border-color: var(--accent); color: var(--fg); }
+      .bar input { flex: 1; accent-color: var(--accent); }
+      .stage-wrap { display: grid; place-items: center; padding: 12px 20px 32px; }
+      .stage {
+        position: relative;
+        overflow: hidden;
+        background: var(--bg);
+        border-radius: 16px;
+      }
+      .pad { position: absolute; inset: 7%; display: flex; flex-direction: column; gap: 16px; }
+      .slot { position: relative; flex: 1; min-height: 0; }
+      .kicker {
+        margin: 0;
+        font-size: clamp(22px, 3vw, 36px);
+        font-weight: 560;
+        letter-spacing: -0.03em;
+        line-height: 1.15;
+        color: var(--fg);
+      }
+      .question { margin: 0; font-size: clamp(18px, 2.2vw, 28px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.25; color: var(--muted); }
+      .status { margin: 0; min-height: 1.2em; color: var(--accent); font-size: 14px; }
+      .files { display: flex; flex-wrap: wrap; gap: 8px; min-height: 36px; }
+      .file {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+      }
+      .file[data-selected="true"] { border-color: var(--accent); color: var(--fg); }
+      .answer, .silence {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+      }
+      .brand {
+        position: absolute;
+        inset: 0;
+        justify-content: center;
+      }
+      .answer {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 20px 22px;
+      }
+      .answer p { margin: 0; font-size: 18px; line-height: 1.45; }
+      .cite { display: block; margin-top: 12px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+      .silence {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 20px 22px;
+        color: var(--muted);
+        font-size: 18px;
+      }
+      .brand { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; justify-content: center; padding: 8%; }
+      .brand img { width: 48px; height: auto; }
+      .brand strong { font-size: clamp(36px, 5vw, 64px); font-weight: 560; letter-spacing: -0.04em; }
+      .brand strong span { color: var(--accent); }
+      .brand em { font-style: normal; color: var(--muted); font-size: 18px; }
+      .cta {
+        margin: 8px 0 0;
+        color: var(--fg);
+        font-size: 16px;
+        letter-spacing: 0.04em;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .stage * { transition: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <button type="button" id="play" aria-pressed="false">Play</button>
+      <button type="button" data-ratio="16x9" aria-pressed="true">16:9</button>
+      <button type="button" data-ratio="1x1">1:1</button>
+      <button type="button" data-ratio="9x16">9:16</button>
+      <input id="scrub" type="range" min="0" max="16" step="0.01" value="0" aria-label="Time" />
+      <a href="/">App</a>
+    </div>
+    <div class="stage-wrap">
+      <div class="stage" id="stage">
+        <div class="pad">
+          <p class="kicker" id="label"></p>
+          <h1 class="question" id="question"></h1>
+          <p class="status" id="status"></p>
+          <div class="files" id="files"></div>
+          <div class="slot">
+            <article class="answer" id="answer">
+              <p id="answer-text"></p>
+              <span class="cite" id="cite"></span>
+            </article>
+            <p class="silence" id="silence">No file supports that. MeetHint stays silent.</p>
+          </div>
+        </div>
+        <div class="brand" id="brand">
+          <img src="/meethint-mark.svg" alt="" />
+          <strong>Cite or silence<span>.</span></strong>
+          <em>The answer you can defend.</em>
+          <p class="cta">meethint.ai · Private beta</p>
+        </div>
+      </div>
+    </div>
+    <script type="module">
+      import { DURATION, frameAt } from "./timeline.mjs";
+
+      const stage = document.querySelector("#stage");
+      const fileHost = document.querySelector("#files");
+      const ratioButtons = [...document.querySelectorAll("[data-ratio]")];
+      const params = new URLSearchParams(location.search);
+      let ratio = ["16x9", "1x1", "9x16"].includes(params.get("ratio")) ? params.get("ratio") : "16x9";
+      let time = 0;
+
+      function renderAt(t) {
+        time = t;
+        const frame = frameAt(t, ratio);
+        stage.style.width = `${frame.w}px`;
+        stage.style.height = `${frame.h}px`;
+        const wrap = document.querySelector(".stage-wrap");
+        const scale = Math.min(1, wrap.clientWidth / frame.w, Math.max(240, innerHeight - 96) / frame.h);
+        stage.style.transform = `scale(${scale})`;
+        stage.style.transformOrigin = "top center";
+        document.querySelector(".stage-wrap").style.height = `${Math.round(frame.h * scale) + 8}px`;
+        const label = document.querySelector("#label");
+        const question = document.querySelector("#question");
+        const status = document.querySelector("#status");
+        label.textContent = frame.label;
+        question.textContent = frame.question;
+        question.style.opacity = String(frame.questionOpacity);
+        status.textContent = frame.status;
+        status.style.opacity = frame.status ? "1" : "0";
+        frame.files.forEach((file, index) => {
+          let node = fileHost.children[index];
+          if (!node) {
+            node = document.createElement("span");
+            node.className = "file";
+            fileHost.appendChild(node);
+          }
+          node.textContent = file.name;
+          node.style.opacity = String(file.opacity);
+          node.dataset.selected = file.selected ? "true" : "false";
+        });
+        const answer = document.querySelector("#answer");
+        const silence = document.querySelector("#silence");
+        const brand = document.querySelector("#brand");
+        const show = (node, opacity) => {
+          node.style.opacity = String(opacity);
+          node.style.visibility = opacity > 0 ? "visible" : "hidden";
+          node.setAttribute("aria-hidden", opacity > 0 ? "false" : "true");
+        };
+        show(question, frame.questionOpacity);
+        show(answer, frame.answerOpacity);
+        document.querySelector("#answer-text").textContent = frame.answer;
+        document.querySelector("#cite").textContent = frame.cite;
+        show(silence, frame.silenceOpacity);
+        show(brand, frame.brandOpacity);
+        document.querySelector(".pad").style.visibility = frame.brandOpacity > 0.2 ? "hidden" : "visible";
+        document.querySelector("#scrub").value = String(frame.t);
+        ratioButtons.forEach((button) => {
+          button.setAttribute("aria-pressed", button.dataset.ratio === frame.ratio ? "true" : "false");
+        });
+        return frame;
+      }
+
+      window.d3Motion = {
+        duration: DURATION,
+        renderAt,
+      };
+
+      ratioButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+          ratio = button.dataset.ratio;
+          renderAt(time);
+        });
+      });
+      const playButton = document.querySelector("#play");
+      let playing = false;
+      let playOrigin = 0;
+
+      function tick(now) {
+        if (!playing) return;
+        const next = (now - playOrigin) / 1000;
+        if (next >= DURATION) {
+          renderAt(DURATION);
+          playing = false;
+          playButton.textContent = "Play";
+          playButton.setAttribute("aria-pressed", "false");
+          return;
+        }
+        renderAt(next);
+        requestAnimationFrame(tick);
+      }
+
+      playButton.addEventListener("click", () => {
+        playing = !playing;
+        playButton.textContent = playing ? "Pause" : "Play";
+        playButton.setAttribute("aria-pressed", playing ? "true" : "false");
+        if (!playing) return;
+        const start = time >= DURATION - 0.05 ? 0 : time;
+        playOrigin = performance.now() - start * 1000;
+        requestAnimationFrame(tick);
+      });
+
+      document.querySelector("#scrub").addEventListener("input", (event) => {
+        playing = false;
+        playButton.textContent = "Play";
+        playButton.setAttribute("aria-pressed", "false");
+        renderAt(Number(event.target.value));
+      });
+      renderAt(0);
+    </script>
+  </body>
+</html>

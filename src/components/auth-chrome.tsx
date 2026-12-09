@@ -1,6 +1,7 @@
 "use client";
 
 import { Link } from "@tanstack/react-router";
+import { LOGIN_PAUSED } from "@/lib/auth/login-paused";
 import { authEnabled } from "@/lib/auth/client";
 import { SignedIn, SignedOut, UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
@@ -17,9 +18,11 @@ export function AuthChrome() {
   return (
     <>
       <SignedOut>
-        <Link to="/login" className="text-sm font-medium text-muted hover:text-fg">
-          Sign in
-        </Link>
+        {LOGIN_PAUSED ? null : (
+          <Link to="/login" className="text-sm font-medium text-muted hover:text-fg">
+            Sign in
+          </Link>
+        )}
       </SignedOut>
       <SignedIn>
         <UserButton />

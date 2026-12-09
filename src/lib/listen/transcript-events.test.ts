@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyHeard, newestFrom } from "./transcript-events.ts";
+import { applyHeard, foldTranscriptIntoQuery, micTranscriber, newestFrom } from "./transcript-events.ts";
 import { gateNewest } from "../search/question.ts";
 import { buildChunks, packVocabulary } from "../search/retrieve.ts";
 import type { RepoPack, Utterance } from "../repo/types.ts";
@@ -181,6 +181,28 @@ test("identity survives interleaved lanes", () => {
     utterances.map((u) => u.role),
     ["them", "you", "them"],
   );
+});
+
+test("a finished line is the search text, and a longer pass replaces it", () => {
+  assert.equal(foldTranscriptIntoQuery("", "what is this app"), "what is this app");
+  assert.equal(
+    foldTranscriptIntoQuery("what is this app", "why does that retry three times"),
+    "what is this app why does that retry three times",
+  );
+  assert.equal(
+    foldTranscriptIntoQuery("what is this app", "what is this app"),
+    "what is this app",
+  );
+  assert.equal(
+    foldTranscriptIntoQuery("what is this", "what is this app", "what is this"),
+    "what is this app",
+  );
+});
+
+test("the mic has one transcriber", () => {
+  assert.equal(micTranscriber(true, true), "whisper");
+  assert.equal(micTranscriber(false, true), "browser");
+  assert.equal(micTranscriber(false, false), "none");
 });
 
 test("empty and noise-only captions record nothing", () => {

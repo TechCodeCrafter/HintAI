@@ -1820,9 +1820,6 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
   const queryRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const [composerHost, setComposerHost] = useState<HTMLElement | null>(null);
-  // How many finished utterances have already been added to the Question box.
-  // null until mount, so earlier history is not dumped into the box.
-  const consumedRef = useRef<number | null>(null);
   const [asrDismissed, setAsrDismissed] = useState<string | null>(null);
   const [iframeDismissed, setIframeDismissed] = useState(false);
   const [framed, setFramed] = useState(false);
@@ -1880,24 +1877,6 @@ function TranscriptPane({ extras }: { active: boolean; extras: ReactNode }) {
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [turns.length]);
-
-  // Add each finished utterance to the end of the Question box, so
-  // "I am Pratik." + "I am a boy." becomes "I am Pratik. I am a boy.".
-  useEffect(() => {
-    if (consumedRef.current === null || finals.length < consumedRef.current) {
-      consumedRef.current = finals.length;
-      return;
-    }
-    if (finals.length === consumedRef.current) return;
-    const fresh = finals.slice(consumedRef.current).map((t) => t.text);
-    consumedRef.current = finals.length;
-    let next = useMeetHint.getState().typedQuery.trim();
-    for (const text of fresh) {
-      if (next.endsWith(text)) continue; // same line reported twice
-      next = next ? `${next} ${text}` : text;
-    }
-    setTypedQuery(next);
-  }, [finals, setTypedQuery]);
 
   // Search with what is in the box, then clear it so the next question starts fresh.
   async function runSearch() {
@@ -2089,7 +2068,6 @@ function CardPane({
     [pack, searchReady, sources.length],
   );
   const [copied, setCopied] = useState(false);
-  const [sayOpen, setSayOpen] = useState(true);
   const loadedPaths = useMemo(() => new Set(pack.files.map((file) => file.path)), [pack.files]);
   const loadedSourceIds = useMemo(() => new Set(sources.map((source) => source.sourceId)), [sources]);
   // Current content hashes for citation staleness detection
@@ -2102,13 +2080,7 @@ function CardPane({
   const cited = pack.files.find((f) => f.path === citedFile?.path);
   const speaking = Boolean(card?.say);
   const cardKey = `${card?.query ?? ""}|${card?.say ?? ""}|${card?.reason ?? ""}|${card?.latencyMs ?? 0}`;
-  const longSay = (card?.say?.length ?? 0) > 180;
-  const sayClamped = longSay && !sayOpen;
   const found = cardMeta(card);
-
-  useEffect(() => {
-    setSayOpen(false);
-  }, [cardKey]);
 
   function copySay() {
     if (!card?.say) return;
@@ -2187,7 +2159,7 @@ function CardPane({
                   <div className="space-y-3">
                     <p className="receipt-kicker font-semibold uppercase tracking-wide text-fg">Say this</p>
                     {card?.say ? (
-                      <AnswerSay text={card.say} className={sayClamped ? "line-clamp-2" : undefined} />
+                      <AnswerSay text={card.say} />
                     ) : null}
                     <p className="text-xs text-muted" data-testid="answer-confidence">
                       {isAssistedAnswer(card?.answerMode)
@@ -2244,16 +2216,6 @@ function CardPane({
                         {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                         {copied ? "Copied" : "Copy"}
                       </Button>
-                      {longSay ? (
-                        <Button
-                          variant="quiet"
-                          size="sm"
-                          data-testid="card-say-expand"
-                          onClick={() => setSayOpen((open) => !open)}
-                        >
-                          {sayOpen ? "Show less" : "Show the full answer"}
-                        </Button>
-                      ) : null}
                     </div>
                     <p className="live-ref-label">Supporting references</p>
                     {citations}
