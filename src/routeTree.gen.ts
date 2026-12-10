@@ -24,6 +24,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as ContextIdRouteImport } from './routes/context.$id'
 import { Route as EvalViewerRouteImport } from './routes/eval.viewer'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiAuthAdminGateRouteImport } from './routes/api/auth/admin-gate'
 import { Route as ApiAuthStatusRouteImport } from './routes/api/auth/status'
 import { Route as ApiDeployStatusRouteImport } from './routes/api/deploy/status'
 import { Route as ContextIdIndexRouteImport } from './routes/context.$id.index'
@@ -105,6 +106,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthAdminGateRoute = ApiAuthAdminGateRouteImport.update({
+  id: '/api/auth/admin-gate',
+  path: '/api/auth/admin-gate',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthStatusRoute = ApiAuthStatusRouteImport.update({
   id: '/api/auth/status',
   path: '/api/auth/status',
@@ -147,6 +153,7 @@ export interface FileRoutesByFullPath {
   '/context/$id': typeof ContextIdRouteWithChildren
   '/eval/viewer': typeof EvalViewerRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/auth/admin-gate': typeof ApiAuthAdminGateRoute
   '/api/auth/status': typeof ApiAuthStatusRoute
   '/api/deploy/status': typeof ApiDeployStatusRoute
   '/context/$id/ask': typeof ContextIdAskRoute
@@ -168,6 +175,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/eval/viewer': typeof EvalViewerRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/auth/admin-gate': typeof ApiAuthAdminGateRoute
   '/api/auth/status': typeof ApiAuthStatusRoute
   '/api/deploy/status': typeof ApiDeployStatusRoute
   '/context/$id/ask': typeof ContextIdAskRoute
@@ -191,6 +199,7 @@ export interface FileRoutesById {
   '/context/$id': typeof ContextIdRouteWithChildren
   '/eval/viewer': typeof EvalViewerRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/auth/admin-gate': typeof ApiAuthAdminGateRoute
   '/api/auth/status': typeof ApiAuthStatusRoute
   '/api/deploy/status': typeof ApiDeployStatusRoute
   '/context/$id/ask': typeof ContextIdAskRoute
@@ -215,6 +224,7 @@ export interface FileRouteTypes {
     | '/context/$id'
     | '/eval/viewer'
     | '/api/auth/$'
+    | '/api/auth/admin-gate'
     | '/api/auth/status'
     | '/api/deploy/status'
     | '/context/$id/ask'
@@ -236,6 +246,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/eval/viewer'
     | '/api/auth/$'
+    | '/api/auth/admin-gate'
     | '/api/auth/status'
     | '/api/deploy/status'
     | '/context/$id/ask'
@@ -258,6 +269,7 @@ export interface FileRouteTypes {
     | '/context/$id'
     | '/eval/viewer'
     | '/api/auth/$'
+    | '/api/auth/admin-gate'
     | '/api/auth/status'
     | '/api/deploy/status'
     | '/context/$id/ask'
@@ -281,6 +293,7 @@ export interface RootRouteChildren {
   ContextIdRoute: typeof ContextIdRouteWithChildren
   EvalViewerRoute: typeof EvalViewerRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiAuthAdminGateRoute: typeof ApiAuthAdminGateRoute
   ApiAuthStatusRoute: typeof ApiAuthStatusRoute
   ApiDeployStatusRoute: typeof ApiDeployStatusRoute
 }
@@ -392,6 +405,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/admin-gate': {
+      id: '/api/auth/admin-gate'
+      path: '/api/auth/admin-gate'
+      fullPath: '/api/auth/admin-gate'
+      preLoaderRoute: typeof ApiAuthAdminGateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/status': {
       id: '/api/auth/status'
       path: '/api/auth/status'
@@ -462,6 +482,7 @@ const rootRouteChildren: RootRouteChildren = {
   ContextIdRoute: ContextIdRouteWithChildren,
   EvalViewerRoute: EvalViewerRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiAuthAdminGateRoute: ApiAuthAdminGateRoute,
   ApiAuthStatusRoute: ApiAuthStatusRoute,
   ApiDeployStatusRoute: ApiDeployStatusRoute,
 }

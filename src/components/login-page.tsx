@@ -5,7 +5,6 @@ import { Eye, EyeOff, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MeetHintMark } from "@/components/meethint-mark";
 import { AuthLoading } from "@/components/require-auth";
-import { LOGIN_PAUSED } from "@/lib/auth/login-paused";
 import { authClient, authEnabled, signIn, signInWithGoogle } from "@/lib/auth/client";
 import { GROK_PROVIDERS } from "@/lib/auth/providers";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
@@ -106,8 +105,10 @@ export function LoginPage() {
     const prev = root.dataset.theme;
     root.dataset.theme = "light";
     root.style.colorScheme = "light";
-    const token = new URLSearchParams(window.location.search).get("token");
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("token");
     if (token) setResetToken(token);
+    if (params.get("denied") === "1") setError("That Google account can't sign in.");
     return () => {
       root.dataset.theme = prev ?? "";
       root.style.colorScheme = prev ?? "";
@@ -139,16 +140,6 @@ export function LoginPage() {
       cancelled = true;
     };
   }, []);
-
-  if (LOGIN_PAUSED) {
-    return (
-      <main className="grid min-h-dvh place-items-center bg-[#fafafa] p-6">
-        <p className="text-sm text-muted">
-          Sign-in is paused. <a href="/">Back home</a>
-        </p>
-      </main>
-    );
-  }
 
   if (!authEnabled) {
     return (
