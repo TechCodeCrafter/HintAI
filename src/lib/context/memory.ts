@@ -100,6 +100,36 @@ export function createMemoryRepository(): MemoryRepository {
       return record;
     },
 
+    async importAccountSpace(input) {
+      const context = contexts.get(input.space.primaryContextId);
+      if (!context) {
+        contexts.set(input.space.primaryContextId, {
+          id: input.space.primaryContextId,
+          workspaceId: input.space.workspaceId,
+          name: input.space.name,
+          description: input.description ?? undefined,
+          createdAt: input.space.createdAt,
+          updatedAt: input.space.updatedAt,
+          sourceCount: input.sources.length,
+          status: "ready",
+          schemaVersion: 2,
+        });
+      } else if (input.space.updatedAt > context.updatedAt) {
+        contexts.set(input.space.primaryContextId, {
+          ...context,
+          name: input.space.name,
+          description: input.description ?? context.description,
+          updatedAt: input.space.updatedAt,
+        });
+      }
+      const existingSpace = spaces.get(input.space.id);
+      if (!existingSpace) spaces.set(input.space.id, input.space);
+      else if (input.space.updatedAt > existingSpace.updatedAt) spaces.set(input.space.id, input.space);
+      for (const source of input.sources) {
+        if (!sources.has(source.id)) sources.set(source.id, source);
+      }
+    },
+
     async patchSpace(spaceId, patch) {
       const existing = spaces.get(spaceId);
       if (!existing) throw new Error(`Space ${spaceId} not found`);

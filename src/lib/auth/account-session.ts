@@ -120,6 +120,14 @@ export function useAccountVaultReady(): { ready: boolean; accountId: string | nu
         setVerifiedId(userId);
         setVerifyError(false);
         setBindError(null);
+        void import("../spaces/account-sync")
+          .then((sync) => sync.syncAccountSpaces())
+          .then(async (changed) => {
+            if (cancelled || !changed) return;
+            const { useMeetHint } = await import("../store");
+            useMeetHint.setState((state) => ({ spaceCatalogEpoch: state.spaceCatalogEpoch + 1 }));
+          })
+          .catch(() => undefined);
       })
       .catch(() => {
         if (cancelled) return;
