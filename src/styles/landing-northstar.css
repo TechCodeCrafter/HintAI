@@ -195,15 +195,19 @@ html[data-theme="dark"] .ns {
   color: var(--ns-ink);
 }
 
-.ns-btn-primary {
+a.ns-btn-primary,
+button.ns-btn-primary {
   border: 1px solid var(--ns-purple);
   background: var(--ns-purple);
   color: #fff;
 }
 
-.ns-btn-primary:hover {
+a.ns-btn-primary:hover,
+a.ns-btn-primary:visited,
+button.ns-btn-primary:hover {
   background: var(--ns-purple-dark);
   border-color: var(--ns-purple-dark);
+  color: #fff;
 }
 
 .ns-btn-primary:disabled {
