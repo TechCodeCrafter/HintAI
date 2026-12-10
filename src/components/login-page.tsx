@@ -100,6 +100,42 @@ export function LoginPage() {
   const [googleDirect, setGoogleDirect] = useState(false);
   const [oauthReady, setOauthReady] = useState(false);
   const [emailAuth, setEmailAuth] = useState(E2E_EMAIL_AUTH);
+  const [gate, setGate] = useState<"checking" | "open" | "closed">(LOGIN_PAUSED ? "checking" : "open");
+
+  useEffect(() => {
+    if (!LOGIN_PAUSED) return;
+    let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    const key = params.get("key");
+    const denied = params.get("denied") === "1";
+    void fetch("/api/auth/admin-gate", {
+      method: key ? "POST" : "GET",
+      credentials: "include",
+      headers: key ? { "content-type": "application/json" } : undefined,
+      body: key ? JSON.stringify({ key }) : undefined,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { open?: boolean } | null) => {
+        if (cancelled) return;
+        if (data?.open === true) {
+          setGate("open");
+          if (denied) setError("That Google account can't sign in.");
+          if (key) {
+            params.delete("key");
+            const next = params.toString();
+            window.history.replaceState(null, "", next ? `/login?${next}` : "/login");
+          }
+          return;
+        }
+        setGate("closed");
+      })
+      .catch(() => {
+        if (!cancelled) setGate("closed");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -140,7 +176,7 @@ export function LoginPage() {
     };
   }, []);
 
-  if (LOGIN_PAUSED) {
+  if (LOGIN_PAUSED && gate !== "open") {
     return (
       <main className="grid min-h-dvh place-items-center bg-[#fafafa] p-6">
         <p className="text-sm text-muted">
