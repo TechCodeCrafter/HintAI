@@ -1,7 +1,7 @@
 {
-  "title": "MeetHint | Know the answer while they're still asking",
-  "description": "Cited answers from your repos and docs, during the meeting. If your files do not support the answer, MeetHint stays silent.",
+  "title": "MeetHint — Know the answer while they're still asking",
+  "description": "Real-time answers from your repos, docs, and company knowledge.",
   "card": "custom",
   "color": "07090C",
-  "image": "/og/meethint-og-v4.png"
+  "image": "/og-image.png"
 }

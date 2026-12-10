@@ -49,7 +49,7 @@ async function loadExpected() {
     ogTitle: brand.MEETHINT_OG_TITLE,
     ogDescription: brand.MEETHINT_OG_DESCRIPTION,
     ogType: "website",
-    ogUrl: brand.MEETHINT_CANONICAL_URL,
+    ogUrl: brand.MEETHINT_OG_URL,
     ogSiteName: brand.MEETHINT_NAME,
     ogImage: brand.MEETHINT_OG_IMAGE,
     ogImageAlt: brand.MEETHINT_OG_IMAGE_ALT,
