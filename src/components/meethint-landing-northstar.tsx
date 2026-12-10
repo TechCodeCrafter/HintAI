@@ -48,13 +48,23 @@ function prefersReducedMotion() {
 function BetaForm() {
   const mounted = useClientMounted();
   const [email, setEmail] = useState("");
-  const [open, setOpen] = useState(false);
   const [state, setState] = useState<FormState>("idle");
   const valid = useMemo(() => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()), [email]);
 
   useEffect(() => {
     if (window.localStorage.getItem("meethint.waitlist")) setState("done");
   }, []);
+
+  useEffect(() => {
+    if (!mounted || state === "done") return;
+    const focusEmail = () => {
+      if (window.location.hash !== "#beta") return;
+      document.getElementById("hero-email")?.focus();
+    };
+    focusEmail();
+    window.addEventListener("hashchange", focusEmail);
+    return () => window.removeEventListener("hashchange", focusEmail);
+  }, [mounted, state]);
 
   if (!mounted) return null;
 
@@ -77,18 +87,6 @@ function BetaForm() {
       <p className="ns-close-note" data-testid="waitlist-done" role="status">
         You're on the list. We'll write when the beta opens.
       </p>
-    );
-  }
-
-  if (!open) {
-    return (
-      <>
-        <button type="button" className="ns-btn ns-btn-primary ns-close-btn" data-testid="beta-open" onClick={() => setOpen(true)}>
-          Join the private beta
-          <ArrowRight aria-hidden />
-        </button>
-        <p className="ns-close-note">Early access. No spam.</p>
-      </>
     );
   }
 
@@ -297,7 +295,13 @@ export function MeetHintLandingNorthstar() {
             </nav>
             <div className="ns-nav-actions">
               <ThemeToggle />
-              <a href="#beta" className="ns-btn ns-btn-primary">
+<a
+                href="#beta"
+                className="ns-btn ns-btn-primary"
+                onClick={() => {
+                  window.setTimeout(() => document.getElementById("hero-email")?.focus(), 0);
+                }}
+              >
                 Join the private beta
               </a>
             </div>
