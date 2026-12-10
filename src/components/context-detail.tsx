@@ -331,6 +331,7 @@ function DetailBody({ id }: { id: string }) {
     const next = await repo.patchSpace(space.id, { name });
     await repo.patchContext(primaryContextId, { name }).catch(() => undefined);
     setSpace(next);
+    void import("@/lib/spaces/account-sync").then((sync) => sync.schedulePublishSpace(next.id));
     setRenaming(false);
     useMeetHint.setState((state) => ({ spaceCatalogEpoch: state.spaceCatalogEpoch + 1 }));
   }
@@ -339,6 +340,11 @@ function DetailBody({ id }: { id: string }) {
     const repo = getContextRepository();
     const next = await repo.patchContext(primaryContextId, { description: draftNote.trim() || undefined });
     setDescription(next.description ?? "");
+    if (space) {
+      const touched = await repo.patchSpace(space.id, { name: space.name });
+      setSpace(touched);
+      void import("@/lib/spaces/account-sync").then((sync) => sync.schedulePublishSpace(touched.id));
+    }
     setEditingNote(false);
   }
 

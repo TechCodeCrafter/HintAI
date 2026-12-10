@@ -472,6 +472,46 @@ export function createIndexedDbRepository(dbName = DATABASE_NAME): ContextReposi
       return record;
     },
 
+    async importAccountSpace(input) {
+      assertWorkspaceMatch(input.space.workspaceId, "importAccountSpace");
+      const now = input.space.updatedAt;
+      await db.transaction("rw", db.contexts, db.spaces, db.sources, async () => {
+        const context = await db.contexts.get(input.space.primaryContextId);
+        if (!context) {
+          const created: ContextRow = {
+            id: input.space.primaryContextId,
+            workspaceId: input.space.workspaceId,
+            name: input.space.name,
+            description: input.description ?? undefined,
+            createdAt: input.space.createdAt,
+            updatedAt: now,
+            sourceCount: input.sources.length,
+            status: "ready",
+            schemaVersion: CONTEXT_SCHEMA_VERSION,
+          };
+          await db.contexts.add(created);
+        } else if (now > context.updatedAt) {
+          await db.contexts.put({
+            ...normalizeContext(context),
+            name: input.space.name,
+            description: input.description ?? context.description,
+            updatedAt: now,
+          });
+        }
+        const existingSpace = await db.spaces.get(input.space.id);
+        if (!existingSpace) {
+          await db.spaces.add(input.space);
+        } else if (now > existingSpace.updatedAt) {
+          await db.spaces.put({ ...normalizeSpace(existingSpace), ...input.space, updatedAt: now });
+        }
+        for (const source of input.sources) {
+          const existing = await db.sources.get(source.id);
+          if (existing) continue;
+          await db.sources.add(source);
+        }
+      });
+    },
+
     async patchSpace(spaceId: string, patch: { name: string }) {
       const existing = await db.spaces.get(spaceId);
       if (!existing) throw new Error(`Space ${spaceId} not found`);

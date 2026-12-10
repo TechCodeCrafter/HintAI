@@ -29,6 +29,15 @@ export type ContextRepository = {
     primaryContextId: string;
     id?: string;
   }): Promise<SpaceRecord>;
+  /**
+   * Insert an account space this device does not have yet, or take a newer
+   * name from the account. Existing source bodies are left as stored.
+   */
+  importAccountSpace(input: {
+    space: SpaceRecord;
+    description: string | null;
+    sources: StoredSource[];
+  }): Promise<void>;
   patchSpaceSettings(spaceId: string, settings: Partial<SpaceSettings>): Promise<SpaceRecord>;
   /** Rename a Knowledge Space. Member context names are left as stored. */
   patchSpace(spaceId: string, patch: { name: string }): Promise<SpaceRecord>;

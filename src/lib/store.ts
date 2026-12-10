@@ -543,6 +543,9 @@ function nextHydrationEpoch(): number {
 
 function bumpSpaceCatalog() {
   useMeetHint.setState((state) => ({ spaceCatalogEpoch: state.spaceCatalogEpoch + 1 }));
+  const spaceId = useMeetHint.getState().activeSpaceId;
+  if (!spaceId) return;
+  void import("@/lib/spaces/account-sync").then((sync) => sync.schedulePublishSpace(spaceId));
 }
 
 function searchIsLive(): boolean {
