@@ -1,6 +1,6 @@
 import {
-  MEETHINT_CANONICAL_URL,
   MEETHINT_NAME,
+  MEETHINT_OG_URL,
   MEETHINT_OG_DESCRIPTION,
   MEETHINT_OG_IMAGE,
   MEETHINT_OG_IMAGE_ALT,
@@ -8,7 +8,7 @@ import {
   MEETHINT_TWITTER_DESCRIPTION,
 } from "../brand.ts";
 
-export { MEETHINT_CANONICAL_URL, MEETHINT_OG_IMAGE, MEETHINT_OG_IMAGE_ALT };
+export { MEETHINT_OG_IMAGE, MEETHINT_OG_IMAGE_ALT, MEETHINT_OG_URL };
 
 /**
  * Authoritative share-card meta for the marketing homepage (SSR via `__root.tsx`).
@@ -20,7 +20,7 @@ export function shareOgHeadMeta() {
     { property: "og:title", content: MEETHINT_OG_TITLE },
     { property: "og:description", content: MEETHINT_OG_DESCRIPTION },
     { property: "og:type", content: "website" },
-    { property: "og:url", content: MEETHINT_CANONICAL_URL },
+    { property: "og:url", content: MEETHINT_OG_URL },
     { property: "og:site_name", content: MEETHINT_NAME },
     { property: "og:image", content: MEETHINT_OG_IMAGE },
     { property: "og:image:width", content: "1200" },

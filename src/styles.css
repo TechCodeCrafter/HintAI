@@ -1849,6 +1849,11 @@ html[data-theme="light"] .ground-chip {
   grid-template-columns: minmax(0, 1fr) var(--live-right, 28%);
 }
 
+.cockpit-grid[data-knowledge="closed"] .live-split[aria-label="Resize knowledge"],
+.cockpit-grid[data-evidence="closed"] .live-split[aria-label="Resize evidence"] {
+  display: none;
+}
+
 .cockpit-grid[data-evidence="closed"] {
   grid-template-columns: var(--live-left, 22%) minmax(0, 1fr);
 }
@@ -2348,13 +2353,15 @@ html[data-theme="light"] .cockpit-shell {
 }
 
 .live-reopen {
-  position: absolute;
-  z-index: 5;
-  top: 8px;
+  min-height: 28px;
+  border-radius: 6px;
+  font-weight: 500;
 }
 
-.live-reopen-left { left: 8px; }
-.live-reopen-right { right: 8px; }
+.live-reopen:hover {
+  color: var(--color-fg);
+  background: var(--color-hover);
+}
 
 .live-composer {
   border-top: 1px solid var(--live-line);

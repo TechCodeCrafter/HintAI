@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  MEETHINT_CANONICAL_URL,
   MEETHINT_DESCRIPTION,
+  MEETHINT_OG_URL,
   MEETHINT_NAME,
   MEETHINT_OG_DESCRIPTION,
   MEETHINT_OG_IMAGE,
@@ -28,7 +28,8 @@ test("shareOgHeadMeta emits the canonical marketing metadata set", () => {
   assert.equal(meta.get("og:title"), MEETHINT_OG_TITLE);
   assert.equal(meta.get("og:description"), MEETHINT_OG_DESCRIPTION);
   assert.equal(meta.get("og:type"), "website");
-  assert.equal(meta.get("og:url"), MEETHINT_CANONICAL_URL);
+  assert.equal(meta.get("og:url"), "https://meethint.ai");
+  assert.equal(meta.get("og:url"), MEETHINT_OG_URL);
   assert.equal(meta.get("og:site_name"), MEETHINT_NAME);
   assert.equal(meta.get("og:image"), MEETHINT_OG_IMAGE);
   assert.equal(meta.get("og:image:width"), "1200");
@@ -36,9 +37,10 @@ test("shareOgHeadMeta emits the canonical marketing metadata set", () => {
   assert.equal(meta.get("og:image:alt"), MEETHINT_OG_IMAGE_ALT);
   assert.equal(meta.get("twitter:card"), "summary_large_image");
   assert.equal(meta.get("twitter:title"), MEETHINT_OG_TITLE);
+  assert.equal(meta.get("twitter:description"), MEETHINT_OG_DESCRIPTION);
   assert.equal(meta.get("twitter:description"), MEETHINT_TWITTER_DESCRIPTION);
   assert.equal(meta.get("twitter:image"), MEETHINT_OG_IMAGE);
-  assert.match(MEETHINT_OG_IMAGE, /meethint-og-v4\.png$/);
+  assert.equal(MEETHINT_OG_IMAGE, "https://meethint.ai/og-image.png");
   assert.doesNotMatch(MEETHINT_OG_IMAGE, /\/og\.jpg$/);
   assert.doesNotMatch(MEETHINT_TITLE, /Live meeting copilot/i);
   assert.doesNotMatch(MEETHINT_DESCRIPTION, /Live meeting copilot/i);

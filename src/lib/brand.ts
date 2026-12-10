@@ -20,28 +20,30 @@ export const MEETHINT_DESCRIPTION =
   "MeetHint listens during technical meetings, searches your repos and docs, and shows a cited answer. If your files do not support it, MeetHint stays silent.";
 
 /** Open Graph / Twitter card copy (may differ from `<title>` for share previews). */
-export const MEETHINT_OG_TITLE = `${MEETHINT_NAME} | Know the answer while they're still asking`;
+export const MEETHINT_OG_TITLE = `${MEETHINT_NAME} — Know the answer while they're still asking`;
 
 export const MEETHINT_OG_DESCRIPTION =
-  "Cited answers from your repos and docs, during the meeting. If your files do not support the answer, MeetHint stays silent.";
+  "Real-time answers from your repos, docs, and company knowledge.";
 
-export const MEETHINT_TWITTER_DESCRIPTION =
-  "Cited answers from your repos and docs during the meeting. If the files do not support it, MeetHint stays silent.";
+export const MEETHINT_TWITTER_DESCRIPTION = MEETHINT_OG_DESCRIPTION;
 
 /** Canonical marketing origin — trailing slash matches Meta Sharing Debugger. */
 export const MEETHINT_CANONICAL_URL = `https://www.${MEETHINT_DOMAIN}/`;
 
+/** Open Graph URL. Apex, no trailing slash, matching the link people paste. */
+export const MEETHINT_OG_URL = `https://${MEETHINT_DOMAIN}`;
+
 /**
- * Versioned share-card asset — bump the filename (v2 → v3) when Meta or X cache
- * stale previews after a metadata change.
+ * 8-bit 1200×630 share card. X does not decode the older 16-bit PNG and shows
+ * a generic icon instead.
  */
-export const MEETHINT_OG_IMAGE_PATH = "/og/meethint-og-v4.png";
+export const MEETHINT_OG_IMAGE_PATH = "/og-image.png";
 
 /** Absolute Open Graph / Twitter image URL for the marketing homepage. */
-export const MEETHINT_OG_IMAGE = `https://www.${MEETHINT_DOMAIN}${MEETHINT_OG_IMAGE_PATH}`;
+export const MEETHINT_OG_IMAGE = `${MEETHINT_OG_URL}${MEETHINT_OG_IMAGE_PATH}`;
 
 export const MEETHINT_OG_IMAGE_ALT =
-  "MeetHint social preview showing the official logo and a cited technical answer card";
+  "MeetHint mark beside the line Know the answer while they're still asking.";
 
 /**
  * Contract line — design skills must never rewrite or paraphrase in product UI.

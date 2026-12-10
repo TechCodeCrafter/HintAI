@@ -892,6 +892,8 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
             overlay={overlay}
             active={Boolean(card?.query)}
             onKeys={() => setKeysOpen(true)}
+            onShowKnowledge={!overlay && hideKnowledge ? () => setHideKnowledge(false) : undefined}
+            onShowEvidence={hideEvidence ? () => setHideEvidence(false) : undefined}
           />
           <div id="live-composer" className="live-composer" />
         </div>
@@ -910,16 +912,6 @@ export function Cockpit({ spaceId }: { spaceId?: string } = {}) {
             <TranscriptPane active={live && !card?.query} extras={null} />
           </div>
         </div>
-        {hideKnowledge && !overlay ? (
-          <button type="button" className="live-reopen live-reopen-left" onClick={() => setHideKnowledge(false)}>
-            Knowledge
-          </button>
-        ) : null}
-        {hideEvidence ? (
-          <button type="button" className="live-reopen live-reopen-right" onClick={() => setHideEvidence(false)}>
-            Evidence
-          </button>
-        ) : null}
       </div>
       </main>
       {keysOpen ? <ApiKeySettings onClose={() => setKeysOpen(false)} /> : null}
@@ -2044,6 +2036,8 @@ function CardPane({
   onOpenConsidered,
   overlay,
   onKeys,
+  onShowKnowledge,
+  onShowEvidence,
 }: {
   compact: boolean;
   onOpenCited: (cite: Citation) => void;
@@ -2051,6 +2045,8 @@ function CardPane({
   overlay: boolean;
   active: boolean;
   onKeys: () => void;
+  onShowKnowledge?: () => void;
+  onShowEvidence?: () => void;
 }) {
   const card = useMeetHint((s) => s.card);
   const pack = useMeetHint((s) => s.pack);
@@ -2130,12 +2126,22 @@ function CardPane({
     <section className="ground-panel answer-panel" data-testid="card">
       <div className="ground-head">
         <span className="ground-head-left">
+          {onShowKnowledge ? (
+            <button type="button" className="live-reopen" onClick={onShowKnowledge}>
+              Knowledge
+            </button>
+          ) : null}
           <span>Answer</span>
           {speaking ? <AnswerModeBadge mode={card?.answerMode} usedEvidence={usedEvidence} /> : null}
           <LexicalOnlyNote card={card} />
           {searching ? <span className="search-spin" aria-label="Searching" /> : null}
         </span>
         <span className="ground-head-right flex items-center gap-1">
+          {onShowEvidence ? (
+            <button type="button" className="live-reopen" onClick={onShowEvidence}>
+              Evidence
+            </button>
+          ) : null}
           <SearchDetailsToggle />
           <span className="ground-status tabular-nums">
             {found ?? (searching ? "Searching" : speaking ? "Ready" : "Ready")}
