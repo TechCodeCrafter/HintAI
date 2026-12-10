@@ -295,7 +295,7 @@ export function MeetHintLandingNorthstar() {
             </nav>
             <div className="ns-nav-actions">
               <ThemeToggle />
-              <a
+<a
                 href="#beta"
                 className="ns-btn ns-btn-primary"
                 onClick={() => {
