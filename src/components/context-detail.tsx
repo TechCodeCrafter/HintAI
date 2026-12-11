@@ -18,65 +18,33 @@ import type { FolderLoadOptions } from "@/lib/repo/folder";
 import { getContextRepository } from "@/lib/context/service";
 import type { SpaceRecord } from "@/lib/context/space-types";
 import type { StoredSource } from "@/lib/context/types";
-import { isPdfSource, isTextSource } from "@/lib/context/types";
-import { pdfSourceStatus } from "@/lib/document/pdf/source-status";
 import { useAccountVaultReady } from "@/lib/auth/account-session";
 import { useMeetHint } from "@/lib/store";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { persistActiveSpaceId } from "@/lib/context/migration";
 import { listedButNotIndexed } from "@/lib/spaces/device-space";
+import { COLLAPSE_AFTER, spaceOverview, type SpaceSourceGroup } from "@/lib/spaces/source-overview";
 import { SpaceMeetings } from "@/components/space-meetings";
 
-type SourceRow = {
-  key: string;
-  displayName: string;
-  sourceType: "repo" | "pdf" | "file" | "meeting" | "diagram";
-  path: string;
-  paths: string[];
-  fileCount: number;
-  status: string;
-  statusDetail?: string;
-};
+type IndexFacts = { skipped: number; outdated: number };
+type IndexLedger = { chunkCount: number; indexedAt: number };
 
-type IndexFacts = { filesIndexed: number; chunkCount: number; skipped: number; outdated: number };
+function kindLabel(kind: SpaceSourceGroup["kind"]): string {
+  if (kind === "pdf") return "Document";
+  if (kind === "meeting") return "Meeting notes";
+  if (kind === "diagram") return "Architecture diagram";
+  if (kind === "file") return "Files";
+  return "Local repository";
+}
 
-function rowsFromSources(sources: StoredSource[]): SourceRow[] {
-  const byBundle = new Map<string, StoredSource[]>();
-  for (const source of sources) {
-    const bucket = byBundle.get(source.sourceId) ?? [];
-    bucket.push(source);
-    byBundle.set(source.sourceId, bucket);
-  }
-  const rows: SourceRow[] = [];
-  for (const [sourceId, bundle] of byBundle) {
-    const head = bundle[0]!;
-    if (isPdfSource(head)) {
-      const pdfStatus = pdfSourceStatus(head);
-      rows.push({
-        key: sourceId,
-        displayName: head.displayName,
-        sourceType: "pdf",
-        path: head.path,
-        paths: [head.path],
-        fileCount: 1,
-        status: pdfStatus.short,
-        statusDetail: pdfStatus.detail,
-      });
-      continue;
-    }
-    const notes = bundle.every((item) => isTextSource(item) && item.sourceType === "meeting");
-    const diagram = bundle.every((item) => isTextSource(item) && item.sourceType === "diagram");
-    rows.push({
-      key: sourceId,
-      displayName: head.displayName,
-      sourceType: diagram ? "diagram" : notes ? "meeting" : "repo",
-      path: head.path,
-      paths: bundle.map((item) => item.path),
-      fileCount: bundle.length,
-      status: "Indexed",
-    });
-  }
-  return rows.sort((a, b) => a.displayName.localeCompare(b.displayName));
+function formatIndexed(ms: number | null): string {
+  if (ms == null) return "Not indexed";
+  return new Date(ms).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 type FolderNode = { name: string; path: string; files: string[]; children: FolderNode[] };
@@ -103,7 +71,7 @@ function buildTree(paths: string[]): FolderNode {
   return root;
 }
 
-function FileTree({ paths, query }: { paths: string[]; query: string }) {
+function FileTree({ paths, query, startOpen }: { paths: string[]; query: string; startOpen?: boolean }) {
   const needle = query.trim().toLowerCase();
   const shown = needle ? paths.filter((path) => path.toLowerCase().includes(needle)) : paths;
   const tree = useMemo(() => buildTree(shown), [shown]);
@@ -111,7 +79,7 @@ function FileTree({ paths, query }: { paths: string[]; query: string }) {
   return (
     <ul className="space-tree">
       {tree.children.map((folder) => (
-        <TreeFolder key={folder.path} node={folder} open />
+        <TreeFolder key={folder.path} node={folder} open={startOpen} />
       ))}
       {tree.files.map((file) => (
         <li key={file}>
@@ -122,6 +90,44 @@ function FileTree({ paths, query }: { paths: string[]; query: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+function SourceGroupRow({ group, filter }: { group: SpaceSourceGroup; filter: string }) {
+  const long = group.paths.length > COLLAPSE_AFTER;
+  const [opened, setOpened] = useState(false);
+  const filtering = filter.trim().length > 0;
+  const showTree = !long || opened || filtering;
+  const count = `${group.paths.length} file${group.paths.length === 1 ? "" : "s"}`;
+  const head = (
+    <div className="space-source-head">
+      <Folder aria-hidden className="size-4" />
+      <div>
+        <p>{group.label}</p>
+        <span>
+          {kindLabel(group.kind)} · {count}
+        </span>
+      </div>
+    </div>
+  );
+  return (
+    <li data-source-row="true">
+      {long ? (
+        <details
+          className="space-source-group"
+          {...(filtering ? { open: true } : {})}
+          onToggle={(event) => setOpened(event.currentTarget.open)}
+        >
+          <summary>{head}</summary>
+          {showTree ? <FileTree paths={group.paths} query={filter} /> : null}
+        </details>
+      ) : (
+        <>
+          {head}
+          <FileTree paths={group.paths} query={filter} startOpen />
+        </>
+      )}
+    </li>
   );
 }
 
@@ -178,7 +184,8 @@ function DetailBody({ id }: { id: string }) {
   const [description, setDescription] = useState("");
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<AddOutcome | null>(null);
-  const [facts, setFacts] = useState<IndexFacts>({ filesIndexed: 0, chunkCount: 0, skipped: 0, outdated: 0 });
+  const [facts, setFacts] = useState<IndexFacts>({ skipped: 0, outdated: 0 });
+  const [ledgers, setLedgers] = useState<IndexLedger[]>([]);
   const [skippedPaths, setSkippedPaths] = useState<{ path: string; reason: string }[]>([]);
   const [filter, setFilter] = useState("");
 
@@ -190,7 +197,7 @@ function DetailBody({ id }: { id: string }) {
   const loadingFolder = useMeetHint((s) => s.loadingFolder);
   const folderError = useMeetHint((s) => s.folderError);
   const primaryContextId = space?.primaryContextId ?? id;
-  const sourceRows = useMemo(() => rowsFromSources(sources), [sources]);
+  const overview = useMemo(() => spaceOverview(sources, ledgers), [sources, ledgers]);
 
   async function load(): Promise<StoredSource[] | null> {
     const repo = getContextRepository();
@@ -219,11 +226,10 @@ function DetailBody({ id }: { id: string }) {
       : members.some((row) => row?.status === "indexing")
         ? "indexing"
         : "ready";
-    let filesIndexed = 0;
-    let chunkCount = 0;
     let skipped = 0;
     let outdated = 0;
     const skippedList: { path: string; reason: string }[] = [];
+    const nextLedgers: IndexLedger[] = [];
     for (const member of members) {
       if (!member) continue;
       outdated += member.recentChanges?.length ?? 0;
@@ -231,15 +237,13 @@ function DetailBody({ id }: { id: string }) {
         skipped += item.count ?? 1;
         skippedList.push({ path: item.path, reason: item.reason });
       }
-      const ledgers = await repo.listIndexed(member.id);
-      for (const ledger of ledgers) {
-        chunkCount += ledger.chunkCount;
-        if (ledger.chunkCount > 0) filesIndexed += 1;
-      }
+      const indexed = await repo.listIndexed(member.id);
+      for (const ledger of indexed) nextLedgers.push({ chunkCount: ledger.chunkCount, indexedAt: ledger.indexedAt });
     }
     const primary = members.find((row) => row?.id === record.primaryContextId) ?? members.find(Boolean);
     setDescription(primary?.description ?? "");
-    setFacts({ filesIndexed, chunkCount, skipped, outdated });
+    setFacts({ skipped, outdated });
+    setLedgers(nextLedgers);
     setSkippedPaths(skippedList);
     setSpace(record);
     setSources(memberSources);
@@ -311,7 +315,7 @@ function DetailBody({ id }: { id: string }) {
       }
       const combined = combineAddOutcomes(outcomes);
       if (combined?.tone === "ok") {
-        const count = rowsFromSources(current).reduce((sum, row) => sum + row.fileCount, 0);
+        const count = current.length;
         setNotice({ tone: "ok", text: `Material added. ${count} file${count === 1 ? "" : "s"} in this space.` });
       } else {
         setNotice(combined);
@@ -327,10 +331,10 @@ function DetailBody({ id }: { id: string }) {
   }, [id, vaultReady, loadingFolder]);
 
   useEffect(() => {
-    if (!listedButNotIndexed(sources, facts.chunkCount)) return;
+    if (!listedButNotIndexed(sources, overview.chunkCount)) return;
     if (window.location.hash.replace(/^#/, "") !== "index-local") return;
     document.getElementById("index-local")?.scrollIntoView({ block: "start" });
-  }, [sources, facts.chunkCount]);
+  }, [sources, overview.chunkCount]);
 
   async function saveName() {
     const name = draftName.trim();
@@ -374,7 +378,7 @@ function DetailBody({ id }: { id: string }) {
   const liveHere = activeContextId === space.id || activeContextId === id;
   const indexingNow = Boolean(liveHere && loadingFolder);
   const hasSources = sources.length > 0;
-  const listedOnly = listedButNotIndexed(sources, facts.chunkCount);
+  const listedOnly = overview.listedOnly;
   const failed = hasSources && status === "error" && !indexingNow;
   const canUse = hasSources && !listedOnly && !indexingNow && !failed;
   const phaseLabel = indexingNow
@@ -387,7 +391,7 @@ function DetailBody({ id }: { id: string }) {
         ? "Indexing did not finish"
         : facts.outdated > 0
           ? "Outdated"
-          : facts.skipped > 0 && facts.filesIndexed > 0
+          : facts.skipped > 0 && overview.chunkCount > 0
             ? "Partially ready"
             : "Ready to use";
 
@@ -538,14 +542,34 @@ function DetailBody({ id }: { id: string }) {
           </p>
         ) : null}
 
+        {hasSources ? (
+          <dl className="space-stats">
+            <div>
+              <dt>Files</dt>
+              <dd>{overview.fileCount.toLocaleString("en-US")}</dd>
+            </div>
+            <div>
+              <dt>Chunks</dt>
+              <dd>{overview.chunkCount.toLocaleString("en-US")}</dd>
+            </div>
+            <div>
+              <dt>Last indexed</dt>
+              <dd className={overview.lastIndexedAt == null ? "space-stat-quiet" : undefined}>{formatIndexed(overview.lastIndexedAt)}</dd>
+            </div>
+          </dl>
+        ) : null}
+
         {listedOnly && !indexingNow ? (
           <section className="space-empty scroll-mt-24" id="index-local" data-testid="space-not-indexed">
             <FolderPlus aria-hidden className="size-5" />
             <h2>Sources are listed but not indexed on this device. Add the local folder to enable search.</h2>
             <ul className="space-listed">
-              {sourceRows.map((row) => (
-                <li key={row.key}>{row.displayName}</li>
+              {overview.groups.slice(0, 8).map((group) => (
+                <li key={group.key}>
+                  {group.label} · {group.paths.length} file{group.paths.length === 1 ? "" : "s"}
+                </li>
               ))}
+              {overview.groups.length > 8 ? <li>{overview.groups.length - 8} more folders</li> : null}
             </ul>
             <MaterialUploadPanel
               presentation="space"
@@ -618,23 +642,6 @@ function DetailBody({ id }: { id: string }) {
               />
             </div>
 
-            {hasSources ? (
-              <dl className="space-stats">
-                <div>
-                  <dt>Indexed files</dt>
-                  <dd>{facts.filesIndexed.toLocaleString("en-US")}</dd>
-                </div>
-                <div>
-                  <dt>Searchable chunks</dt>
-                  <dd>{facts.chunkCount.toLocaleString("en-US")}</dd>
-                </div>
-                <div>
-                  <dt>Skipped files</dt>
-                  <dd>{facts.skipped.toLocaleString("en-US")}</dd>
-                </div>
-              </dl>
-            ) : null}
-
             <section className="space-sources">
               <div className="space-sources-head">
                 <h2>Knowledge sources</h2>
@@ -646,27 +653,18 @@ function DetailBody({ id }: { id: string }) {
                 />
               </div>
               <ul data-testid="space-source-list">
-                {sourceRows.map((row) => (
-                  <li key={row.key} data-source-row="true">
-                    <div className="space-source-head">
-                      <Folder aria-hidden className="size-4" />
-                      <div>
-                        <p>{row.displayName}</p>
-                        <span>
-                          {row.sourceType === "pdf"
-                            ? "Document"
-                            : row.sourceType === "meeting"
-                              ? "Meeting notes"
-                              : row.sourceType === "diagram"
-                                ? "Architecture diagram"
-                                : "Local repository"}
-                        </span>
-                      </div>
-                      <em data-status={row.status === "Indexed" || row.status === "Ready" ? "ready" : "partial"}>{row.status}</em>
-                    </div>
-                    <FileTree paths={row.paths} query={filter} />
-                  </li>
-                ))}
+                {overview.groups
+                  .filter((group) => {
+                    const needle = filter.trim().toLowerCase();
+                    if (!needle) return true;
+                    return (
+                      group.label.toLowerCase().includes(needle) ||
+                      group.paths.some((path) => path.toLowerCase().includes(needle))
+                    );
+                  })
+                  .map((group) => (
+                    <SourceGroupRow key={group.key} group={group} filter={filter} />
+                  ))}
               </ul>
               {facts.skipped > 0 ? (
                 <details className="space-skipped">

@@ -6,6 +6,8 @@ import {
   filterOutActivityLogChunks,
   isActivityLogPath,
 } from "@/lib/activity-log/index-bridge";
+import { ensureMeetingIndex, subscribeMeetingCorpus } from "@/lib/meetings/corpus";
+import { chunksForQuestion, isPastMeetingPath } from "@/lib/meetings/index-bridge";
 import type { ActivityLogEntry } from "@/lib/activity-log/types";
 import { bindAccountId, LOCAL_DEV_ACCOUNT_ID } from "@/lib/auth/account-boundary";
 import { authEnabled } from "@/lib/auth/client";
@@ -801,6 +803,9 @@ function patchFromSpaceRuntime(
   // Putting new chunks in the store is what starts the warm-up for them (the
   // word index, the vectors, the embedding model): see `startSearchWarm`.
   const settings = getSpaceSettings(space);
+  const meetings = chunksForQuestion([], space.id);
+  const chunks = meetings.length ? chunksForQuestion(runtime.chunks, space.id) : runtime.chunks;
+  ensureMeetingIndex(space.id);
   return {
     indexActivity: null,
     activeSpaceId: space.id,
@@ -809,8 +814,8 @@ function patchFromSpaceRuntime(
     authorizedSourceIds: authorizedSourceIdsFrom(runtime.allSources),
     sources: runtime.allSources,
     pack: runtime.pack,
-    chunks: runtime.chunks,
-    vocab: runtime.vocab,
+    chunks,
+    vocab: meetings.length ? packVocabulary(chunks) : runtime.vocab,
     openFile: runtime.openFile,
     includeNotesInSearch: settings.includeNotesInSearch,
     ...(runtime.notLoaded ? { loadSkipped: { spaceId: space.id, files: runtime.notLoaded } } : {}),
@@ -2751,9 +2756,10 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     // Recent-commit recency for this space's files, when its folders had history.
     const recency = state.recency && state.recency.spaceId === state.activeSpaceId ? state.recency.byPath : undefined;
     // Filter out activity log chunks when "Use my notes in search" is OFF
-    const searchChunks = state.includeNotesInSearch
-      ? state.chunks
-      : filterOutActivityLogChunks(state.chunks);
+    const codeChunks = state.includeNotesInSearch ? state.chunks : filterOutActivityLogChunks(state.chunks);
+    // One hybrid retrieve over code, docs, and past-meeting chunks.
+    const searchChunks = chunksForQuestion(codeChunks, state.activeSpaceId);
+    ensureMeetingIndex(state.activeSpaceId);
     const retrieveT0 = performance.now();
     let hits: Awaited<ReturnType<typeof runSpaceScopedRetrieval>> = [];
     let hydrated: Awaited<ReturnType<typeof hydratePdfDocumentsForHits>> | null = null;
@@ -2791,7 +2797,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
             material,
             cardContext: context.context,
             retrieveMs: threadMs,
-            indexedChunks: state.chunks.length,
+            indexedChunks: searchChunks.length,
             localOnly: "thread",
             vocab: state.vocab,
           });
@@ -2899,7 +2905,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
           threadHistory,
           threadTurns,
           retrieveMs,
-          indexedChunks: state.chunks.length,
+          indexedChunks: searchChunks.length,
           measureProgressive: isFlightRecorder(),
           localOnly: modelQuotaSpent ? "quota" : undefined,
           intent,
@@ -3143,6 +3149,16 @@ function writeAllowLiveReasoning(value: boolean): void {
     /* private mode or storage disabled: the toggle still works for this tab */
   }
 }
+
+subscribeMeetingCorpus((spaceId) => {
+  const state = useMeetHint.getState();
+  if (state.activeSpaceId !== spaceId) return;
+  const chunks = chunksForQuestion(
+    state.chunks.filter((chunk) => !isPastMeetingPath(chunk.path)),
+    spaceId,
+  );
+  useMeetHint.setState({ chunks, vocab: packVocabulary(chunks) });
+});
 
 if (typeof window !== "undefined") {
   // Whatever puts chunks in the store (a space opening, a folder load, a

@@ -11,6 +11,7 @@ import type { ThreadContext } from "./thread.ts";
 import { architectureCard, readmeOverviewCard } from "./architecture.ts";
 import { type RejectCode, closeDecision, noteAttempt, overrideDecision } from "./claim-trace.ts";
 import { provenanceLabel } from "./cite.ts";
+import { isPastMeetingPath, meetingCiteFields } from "../meetings/index-bridge.ts";
 import {
   type Evidence,
   type TextEvidence,
@@ -226,7 +227,9 @@ function overlap(haystack: string, terms: string[]): number {
  */
 function claimsFor(hit: FileHit, pack: RepoPack, query: string, material?: SpaceMaterialView): Claim[] {
   const out: Claim[] = [];
-  const file = material?.filesByPath.get(hit.path) ?? pack.files.find((f) => f.path === hit.path);
+  const stored = material?.filesByPath.get(hit.path) ?? pack.files.find((f) => f.path === hit.path);
+  // A past meeting has no file. The stored question and answer are the source.
+  const file = stored ?? (isPastMeetingPath(hit.path) ? { path: hit.path, language: "markdown", content: hit.text } : undefined);
   const sourceId = hit.sourceId ?? (material ? fileInMaterial(material, hit.path)?.sourceId : undefined);
 
   const consider = (
@@ -1005,6 +1008,7 @@ function citationOfHit(hit: Hit, material?: SpaceMaterialView): Citation {
       label: [hit.author, hit.date].filter(Boolean).join(" · "),
     };
   }
+  const meeting = meetingCiteFields(hit.path, hit.heading);
   return enrichFileCitation(
     {
       kind: "file",
@@ -1013,7 +1017,9 @@ function citationOfHit(hit: Hit, material?: SpaceMaterialView): Citation {
       endLine: hit.endLine > hit.startLine ? hit.endLine : undefined,
       sha: hit.sha,
       pr: hit.pr,
-      label: provenanceLabel(hit),
+      label: meeting?.label ?? provenanceLabel(hit),
+      displayName: meeting?.displayName,
+      sourceType: meeting?.sourceType,
       sourceId: hit.sourceId,
     },
     material,
@@ -1200,6 +1206,9 @@ function citationsFor(
     if (item.kind === "text") {
       const samePath = provenance.path === item.path;
       const sameSource = !provenance.sourceId || provenance.sourceId === item.sourceId;
+      const meeting = isPastMeetingPath(item.path)
+        ? meetingCiteFields(item.path, samePath ? provenance.heading : undefined)
+        : null;
       return enrichFileCitation(
         {
           kind: "file" as const,
@@ -1209,7 +1218,9 @@ function citationsFor(
           evidenceId: item.id,
           sha: samePath && sameSource ? provenance.sha : undefined,
           pr: samePath && sameSource ? provenance.pr : undefined,
-          label: samePath && sameSource ? provenanceLabel(provenance) : "",
+          label: meeting?.label ?? (samePath && sameSource ? provenanceLabel(provenance) : ""),
+          displayName: meeting?.displayName,
+          sourceType: meeting?.sourceType,
           sourceId: item.sourceId,
           contentHash: item.contentHash,
         },

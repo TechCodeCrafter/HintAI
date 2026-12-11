@@ -1,5 +1,6 @@
 import { defaultWorkspaceId, type WorkspaceId } from "../auth/workspace.ts";
 import { WorkspaceScopeError } from "../auth/workspace.ts";
+import { isPastMeetingPath } from "../meetings/index-bridge.ts";
 import type { IndexedChunk } from "../repo/types.ts";
 import { isFileChunk } from "../repo/types.ts";
 
@@ -42,6 +43,12 @@ function contextAllowed(meta: ScopedChunkMeta, scope: RetrievalScope): boolean {
 }
 
 function sourceAllowed(chunk: IndexedChunk, scope: RetrievalScope): boolean {
+  // Past-meeting chunks are not files in the space's source list. They stay
+  // when they were indexed for this space, and drop when they belong to another.
+  if (isPastMeetingPath(chunk.path)) {
+    const meta = chunk as IndexedChunk & ScopedChunkMeta;
+    return meta.spaceId === scope.spaceId;
+  }
   if (!scope.sourceIds?.length) return true;
   const meta = chunk as IndexedChunk & ScopedChunkMeta;
   const sourceId =

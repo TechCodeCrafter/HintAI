@@ -2,11 +2,17 @@ import { currentAccountId } from "../auth/account-boundary";
 import { authEnabled } from "../auth/client";
 import { meetingEventFromCard } from "./catalog";
 
-type OpenMeeting = { id: string; spaceId: string; ready: Promise<boolean> };
+type OpenMeeting = { id: string; spaceId: string; name: string; startedAt: number; ready: Promise<boolean> };
 
 let open: OpenMeeting | null = null;
 let last: OpenMeeting | null = null;
 let lastUntil = 0;
+const pending = new Set<Promise<unknown>>();
+
+function settle(task: Promise<unknown>): void {
+  pending.add(task);
+  void task.finally(() => pending.delete(task));
+}
 
 function canSync(): boolean {
   return authEnabled && Boolean(currentAccountId());
@@ -21,7 +27,7 @@ export function beginLiveMeeting(input: { spaceId: string; name: string }): void
     .then((api) => api.startMeeting({ data: { id, spaceId: input.spaceId, name: input.name.slice(0, 200), startedAt } }))
     .then((saved) => saved?.ok === true)
     .catch(() => false);
-  open = { id, spaceId: input.spaceId, ready };
+  open = { id, spaceId: input.spaceId, name: input.name.slice(0, 200), startedAt, ready };
   void ready.then((ok) => {
     if (!ok && open?.id === id) open = null;
   });
@@ -39,6 +45,11 @@ export function endLiveMeeting(): void {
     if (!ok) return;
     const { finishMeetingSession } = await import("./api");
     await finishMeetingSession({ data: { id: current.id, endedAt } }).catch(() => undefined);
+    // Cards still in flight write their events first. Then the saved Q&A is
+    // indexed. File contents are not part of that read.
+    await Promise.allSettled([...pending]);
+    const { indexEndedMeeting } = await import("./corpus");
+    await indexEndedMeeting(current);
   });
 }
 
@@ -63,9 +74,15 @@ export function recordLiveCard(input: {
     citations: input.citations,
   });
   if (!event) return;
-  void current.ready.then(async (ok) => {
-    if (!ok) return;
-    const { appendMeetingEvent } = await import("./api");
-    await appendMeetingEvent({ data: event }).catch(() => undefined);
-  });
+  settle(
+    current.ready.then(async (ok) => {
+      if (!ok) return;
+      const { appendMeetingEvent } = await import("./api");
+      await appendMeetingEvent({ data: event }).catch(() => undefined);
+      // A card that lands after the session stops still has to become searchable.
+      if (open?.id === current.id) return;
+      const { indexEndedMeeting } = await import("./corpus");
+      await indexEndedMeeting(current);
+    }),
+  );
 }
