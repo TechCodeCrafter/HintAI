@@ -35,6 +35,15 @@ export type FileChunk = {
   kind: "code" | "why";
   /** Ingest unit id (repo bundle). Required on indexed chunks; optional during in-memory pack builds. */
   sourceId?: string;
+  /**
+   * Set on chunks built from a saved meeting Q&A. Code and document chunks leave
+   * this unset. Retrieval ranks them in the same pass; the citation uses it.
+   */
+  sourceType?: "meeting";
+  /** Knowledge Space this past-meeting chunk belongs to. */
+  spaceId?: string;
+  /** meeting_events id, when sourceType is meeting. */
+  eventId?: string;
   path: string;
   startLine: number;
   endLine: number;

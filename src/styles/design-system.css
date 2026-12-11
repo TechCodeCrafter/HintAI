@@ -2645,9 +2645,9 @@
     padding: 0;
     color: var(--dash-ink);
     font-size: 14px;
-    font-weight: 600;
+    font-weight: 560;
     list-style: none;
-    text-align: center;
+    text-align: left;
   }
 
   .space-upload {
@@ -2759,6 +2759,22 @@
     font-size: 28px;
     font-weight: 560;
     letter-spacing: -0.03em;
+  }
+
+  .space-stats dd.space-stat-quiet {
+    font-size: 16px;
+    font-weight: 560;
+    letter-spacing: 0;
+  }
+
+  .space-source-group > summary {
+    display: block;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .space-source-group > summary::-webkit-details-marker {
+    display: none;
   }
 
   .space-sources-head {

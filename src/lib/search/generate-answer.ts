@@ -5,6 +5,7 @@ import { enrichFileCitation, fileInMaterial, sourceLabel } from "../context/mate
 import { isFileHit, type Citation, type Hit, type RepoPack } from "../repo/types.ts";
 import type { AnswerMode } from "./answer-mode.ts";
 import { provenanceLabel } from "./cite.ts";
+import { isPastMeetingPath, meetingCiteFields } from "../meetings/index-bridge.ts";
 import { commitEvidence, textEvidence, verifyClaim, type Evidence, type TextEvidence } from "./evidence.ts";
 
 /**
@@ -267,6 +268,19 @@ function evidenceFromHit(hit: Hit, pack?: RepoPack, material?: SpaceMaterialView
       message,
     );
   }
+  if (isFileHit(hit) && isPastMeetingPath(hit.path)) {
+    // The saved question and answer are the source. There is no file to re-read,
+    // and the chunk does not contain file contents.
+    if (!hit.text.trim()) return null;
+    return textEvidence({
+      path: hit.path,
+      content: hit.text,
+      start: 0,
+      end: hit.text.length,
+      normalizedText: hit.text,
+      sourceId: hit.sourceId,
+    });
+  }
   if (isFileHit(hit)) {
     const file = resolveFileContent(hit, pack, material);
     if (file) {
@@ -311,6 +325,7 @@ function citationFrom(hit: Hit, evidence: Evidence, material?: SpaceMaterialView
     };
   }
   if (evidence.kind === "text" && isFileHit(hit)) {
+    const meeting = meetingCiteFields(hit.path, hit.heading);
     return enrichFileCitation(
       {
         kind: "file",
@@ -320,7 +335,9 @@ function citationFrom(hit: Hit, evidence: Evidence, material?: SpaceMaterialView
         evidenceId: evidence.id,
         sha: hit.sha,
         pr: hit.pr,
-        label: provenanceLabel(hit),
+        label: meeting?.label ?? provenanceLabel(hit),
+        displayName: meeting?.displayName,
+        sourceType: meeting?.sourceType,
         sourceId: evidence.sourceId,
         contentHash: evidence.contentHash,
       },

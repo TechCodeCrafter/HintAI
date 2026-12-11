@@ -1,4 +1,5 @@
 import { ACTIVITY_LOG_LABEL, isActivityLogPath } from "../activity-log/index-bridge.ts";
+import { isPastMeetingPath } from "../meetings/index-bridge.ts";
 import type { SpaceMaterialView } from "../context/material-view.ts";
 import { fileInMaterial } from "../context/material-view.ts";
 import type { Citation, DocumentCitation, FileCitation, RepoPack } from "@/lib/repo/types";
@@ -44,6 +45,9 @@ export function citationChipText(cite: Citation): string {
     if (isActivityLogPath(cite.path)) {
       return `${ACTIVITY_LOG_LABEL} · ${coords}`;
     }
+    if (isPastMeetingPath(cite.path)) {
+      return cite.displayName?.trim() || cite.label.trim() || "Past meeting";
+    }
     return cite.displayName ? `${cite.displayName} · ${coords}` : coords;
   }
   if (cite.kind === "document") {
@@ -56,12 +60,13 @@ export function citationChipText(cite: Citation): string {
 
 /** The file a citation opens, or nothing when it does not point into one. */
 export function citedPath(cite: Citation): string | null {
+  if (cite.kind === "file" && isPastMeetingPath(cite.path)) return null;
   return cite.kind === "file" ? cite.path : null;
 }
 
 /** Inclusive file-line range a citation must paint and scroll into view. */
 export function citedLineRange(cite: Citation): { path: string; startLine: number; endLine: number } | null {
-  if (cite.kind !== "file") return null;
+  if (cite.kind !== "file" || isPastMeetingPath(cite.path)) return null;
   const startLine = cite.line;
   const endLine = cite.endLine && cite.endLine > cite.line ? cite.endLine : cite.line;
   return { path: cite.path, startLine, endLine };
