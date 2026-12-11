@@ -24,6 +24,8 @@ import { useAccountVaultReady } from "@/lib/auth/account-session";
 import { useMeetHint } from "@/lib/store";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { persistActiveSpaceId } from "@/lib/context/migration";
+import { listedButNotIndexed } from "@/lib/spaces/device-space";
+import { SpaceMeetings } from "@/components/space-meetings";
 
 type SourceRow = {
   key: string;
@@ -324,6 +326,12 @@ function DetailBody({ id }: { id: string }) {
     void load();
   }, [id, vaultReady, loadingFolder]);
 
+  useEffect(() => {
+    if (!listedButNotIndexed(sources, facts.chunkCount)) return;
+    if (window.location.hash.replace(/^#/, "") !== "index-local") return;
+    document.getElementById("index-local")?.scrollIntoView({ block: "start" });
+  }, [sources, facts.chunkCount]);
+
   async function saveName() {
     const name = draftName.trim();
     if (!space || !name) return;
@@ -366,10 +374,13 @@ function DetailBody({ id }: { id: string }) {
   const liveHere = activeContextId === space.id || activeContextId === id;
   const indexingNow = Boolean(liveHere && loadingFolder);
   const hasSources = sources.length > 0;
+  const listedOnly = listedButNotIndexed(sources, facts.chunkCount);
   const failed = hasSources && status === "error" && !indexingNow;
-  const canUse = hasSources && !indexingNow && !failed;
+  const canUse = hasSources && !listedOnly && !indexingNow && !failed;
   const phaseLabel = indexingNow
     ? "Indexing"
+    : listedOnly
+      ? "Not indexed on this device"
     : !hasSources
       ? "No sources connected"
       : failed
@@ -424,7 +435,7 @@ function DetailBody({ id }: { id: string }) {
               ) : (
                 <h1>{space.name}</h1>
               )}
-              <p className="space-phase" data-phase={indexingNow ? "indexing" : !hasSources ? "empty" : failed ? "failed" : phaseLabel === "Ready to use" ? "ready" : "partial"}>
+              <p className="space-phase" data-phase={indexingNow ? "indexing" : listedOnly ? "listed" : !hasSources ? "empty" : failed ? "failed" : phaseLabel === "Ready to use" ? "ready" : "partial"}>
                 <span aria-hidden />
                 {phaseLabel}
               </p>
@@ -527,7 +538,30 @@ function DetailBody({ id }: { id: string }) {
           </p>
         ) : null}
 
-        {!hasSources && !indexingNow ? (
+        {listedOnly && !indexingNow ? (
+          <section className="space-empty scroll-mt-24" id="index-local" data-testid="space-not-indexed">
+            <FolderPlus aria-hidden className="size-5" />
+            <h2>Sources are listed but not indexed on this device. Add the local folder to enable search.</h2>
+            <ul className="space-listed">
+              {sourceRows.map((row) => (
+                <li key={row.key}>{row.displayName}</li>
+              ))}
+            </ul>
+            <MaterialUploadPanel
+              presentation="space"
+              filesAction="Add source"
+              folderAction="Index local folder"
+              disabled={adding}
+              folderReading={folderPicker.reading}
+              onFolderClick={() => void folderPicker.offerFolder()}
+              onFiles={(files) => addMaterial(files, [])}
+              onPdfs={(files) => addMaterial([], files)}
+              onAdd={(files, pdfs) => addMaterial(files, pdfs)}
+              onFolderDrop={(files, detail) => folderPicker.acceptList(files, detail)}
+            />
+            <p className="space-local">Search stays quiet until those files are indexed on this device.</p>
+          </section>
+        ) : !hasSources && !indexingNow ? (
           <section className="space-empty">
             <FolderPlus aria-hidden className="size-5" />
             <h2>Give MeetHint something to work with.</h2>
@@ -665,6 +699,8 @@ function DetailBody({ id }: { id: string }) {
             </section>
           </>
         )}
+
+        <SpaceMeetings spaceId={space.id} />
 
         {adding ? (
           <p role="status" data-testid="space-adding" className="space-note">

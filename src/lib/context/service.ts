@@ -11,6 +11,7 @@ import type { SpaceRecord } from "./space-types.ts";
 import { createIndexedDbRepository } from "./storage/indexeddb.ts";
 import type { ContextKind, ContextRecord } from "./types.ts";
 import { isPdfSource, isTextSource } from "./types.ts";
+import { listedButNotIndexed } from "../spaces/device-space.ts";
 
 let repository: ContextRepository | null = null;
 
@@ -60,6 +61,9 @@ export type SpaceSummary = {
   repoCount: number;
   docCount: number;
   fileCount: number;
+  chunkCount: number;
+  /** Account source names are here, and this device has no chunks for them. */
+  needsLocalIndex: boolean;
   status: "ready" | "indexing" | "error";
   updatedAt: number;
 };
@@ -170,6 +174,11 @@ export async function listSpaceSummaries(
       space.memberContextIds.map((contextId) => repo.getContext(contextId)),
     );
     const sourceCount = sources.length;
+    let chunkCount = 0;
+    for (const contextId of space.memberContextIds) {
+      const ledgers = await repo.listIndexed(contextId);
+      for (const ledger of ledgers) chunkCount += ledger.chunkCount;
+    }
     // A new space is stored as "indexing" before any file exists. That flag is
     // not an active job, so an empty space stays ready until material arrives.
     const status = contexts.some((row) => row?.status === "error")
@@ -182,6 +191,8 @@ export async function listSpaceSummaries(
       repoCount: repoIds.size,
       docCount: sources.filter(isPdfSource).length,
       fileCount: sources.filter(isTextSource).length,
+      chunkCount,
+      needsLocalIndex: listedButNotIndexed(sources, chunkCount),
       status,
       updatedAt: space.updatedAt,
     });

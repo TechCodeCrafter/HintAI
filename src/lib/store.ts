@@ -1137,6 +1137,11 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     set({ armed: true, listening: true, playing: false, listenError: null, listenBlocked: null });
     persist({ card: get().card, armed: true, listening: true, searching: false });
     void get().startClaimAudit();
+    const spaceId = get().activeSpaceId;
+    const name = (get().pack.name || "Live session").slice(0, 160);
+    if (spaceId) {
+      void import("@/lib/meetings/live-sync").then((sync) => sync.beginLiveMeeting({ spaceId, name }));
+    }
   },
   disarm: () => {
     playTimeouts.splice(0).forEach((id) => window.clearTimeout(id));
@@ -1158,6 +1163,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     });
     persist({ card: get().card, armed: false, listening: false, searching: false });
     void get().endClaimAudit();
+    void import("@/lib/meetings/live-sync").then((sync) => sync.endLiveMeeting());
   },
   setOverlay: (value) => set({ overlay: value }),
   mirrorCard: (card) => set((s) => applyCard(card, s.openDocument)),
@@ -2594,6 +2600,7 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
     const modelQuotaSpent = state.subscription === "free" && extractExhausted();
     const epoch = ++searchEpoch;
     const t0 = performance.now();
+    const sessionLive = state.armed || state.listening;
     // One search, reported where someone asked to see it: the Search details
     // panel when it is switched on, the console when VITE_DEBUG_SEARCH is set.
     // With both off this is two flag reads and nothing else.
@@ -2649,6 +2656,11 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         ...applyCard(blocked, get().openDocument),
       });
       persist({ card: blocked, armed: get().armed, listening: get().listening, searching: false });
+      if (sessionLive) {
+        void import("@/lib/meetings/live-sync").then((sync) =>
+          sync.recordLiveCard({ query, say: null, reason: blocked.reason, citations: [] }),
+        );
+      }
       noteSearch({
         query,
         chunks: state.chunks,
@@ -2680,6 +2692,11 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
       };
       set({ searching: false, refining: false, ...applyCard(failed, get().openDocument) });
       persist({ card: failed, armed: get().armed, listening: get().listening, searching: false });
+      if (sessionLive) {
+        void import("@/lib/meetings/live-sync").then((sync) =>
+          sync.recordLiveCard({ query, say: null, reason: failed.reason, citations: [] }),
+        );
+      }
       noteSearch({
         query,
         chunks: state.chunks,
@@ -2864,6 +2881,11 @@ export const useMeetHint = create<MeetHintState>((set, get) => ({
         listening: get().listening,
         searching: false,
       });
+      if (sessionLive) {
+        void import("@/lib/meetings/live-sync").then((sync) =>
+          sync.recordLiveCard({ query, say: card.say, reason: card.reason, citations: card.citations }),
+        );
+      }
     };
 
     if (!routed) {

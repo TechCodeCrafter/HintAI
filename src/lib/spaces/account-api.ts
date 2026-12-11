@@ -10,8 +10,8 @@ function noDatabase(): boolean {
 /** Spaces and source metadata for the signed-in account. */
 export const loadAccountCatalog = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<{ ok: true; catalog: AccountCatalog } | { ok: false }> => {
-    if (noDatabase()) return { ok: false };
+  .handler(async ({ context }): Promise<{ ok: true; catalog: AccountCatalog } | { ok: false; reason: "unavailable" | "failed" }> => {
+    if (noDatabase()) return { ok: false, reason: "unavailable" };
     try {
       const { getSql } = await import("@/lib/db");
       const { listAccountCatalog } = await import("./account-store.server");
@@ -19,7 +19,7 @@ export const loadAccountCatalog = createServerFn({ method: "GET" })
       return { ok: true, catalog };
     } catch (error) {
       console.error("[spaces] load failed:", error);
-      return { ok: false };
+      return { ok: false, reason: "failed" };
     }
   });
 

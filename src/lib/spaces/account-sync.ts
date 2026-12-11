@@ -6,6 +6,7 @@ import { SPACE_SCHEMA_VERSION } from "../context/space-types";
 import type { SourceType, StoredSource } from "../context/types";
 import type { AccountSourceRow, AccountSpaceRow } from "./catalog";
 import { remoteIsNewer } from "./catalog";
+import { rememberAccountSpaces, rememberPublishedSpace, settleSpaceSync, startSpaceSync } from "./sync-status";
 
 const SOURCE_TYPES = new Set<SourceType>(["repo", "pdf", "file", "meeting", "diagram"]);
 
@@ -114,7 +115,10 @@ async function spaceWrite(spaceId: string) {
 
 const publishTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-/** Write one local space and the sources that actually have bytes. */
+/**
+ * Write one local space and its source records (name, type, path, hash).
+ * File bodies and embeddings stay on this device.
+ */
 export async function publishSpaceNow(spaceId: string): Promise<boolean> {
   if (!authEnabled || !currentAccountId()) return false;
   const write = await spaceWrite(spaceId);
@@ -138,43 +142,62 @@ export function schedulePublishSpace(spaceId: string): void {
   );
 }
 
+/** Write a local-only space after the person confirms. Metadata only. */
+export async function publishLocalSpace(spaceId: string): Promise<boolean> {
+  const ok = await publishSpaceNow(spaceId);
+  if (ok) rememberPublishedSpace(spaceId);
+  return ok;
+}
+
 /**
- * Pull the account's spaces and sources, mirror any this device is missing,
- * and push local spaces the account does not have yet.
+ * Pull the account's spaces and sources, and mirror any this device is missing.
+ * Spaces that exist only in IndexedDB stay local until the person syncs them.
  */
 export async function syncAccountSpaces(): Promise<boolean> {
   if (!authEnabled || !currentAccountId()) return false;
   const workspaceId = currentAccountId();
   if (!workspaceId) return false;
+  const token = startSpaceSync();
   const { loadAccountCatalog } = await import("./account-api");
   const loaded = await loadAccountCatalog().catch(() => null);
-  if (!loaded?.ok) return false;
-  const repo = getContextRepository();
-  const local = await repo.listSpaces();
-  const remoteIds = new Set(loaded.catalog.spaces.map((space) => space.id));
-  let changed = false;
+  if (!loaded?.ok) {
+    settleSpaceSync(token, loaded?.reason === "unavailable" ? "idle" : "error");
+    return false;
+  }
+  try {
+    const repo = getContextRepository();
+    const local = await repo.listSpaces();
+    const remoteIds = new Set(loaded.catalog.spaces.map((space) => space.id));
+    let changed = false;
 
-  for (const row of loaded.catalog.spaces) {
-    const existing = local.find((space) => space.id === row.id);
-    if (existing && remoteIsNewer(existing.updatedAt, row.updatedAt)) {
-      changed = (await publishSpaceNow(existing.id)) || changed;
-      continue;
+    for (const row of loaded.catalog.spaces) {
+      const existing = local.find((space) => space.id === row.id);
+      if (existing && remoteIsNewer(existing.updatedAt, row.updatedAt)) {
+        changed = (await publishSpaceNow(existing.id)) || changed;
+        continue;
+      }
+      if (existing && !remoteIsNewer(row.updatedAt, existing.updatedAt)) continue;
+      const sources = loaded.catalog.sources
+        .filter((source) => source.spaceId === row.id)
+        .map((source) => shellSource(workspaceId, source));
+      await repo.importAccountSpace({
+        space: spaceRecord(workspaceId, row),
+        description: row.description,
+        sources,
+      });
+      changed = true;
     }
-    if (existing && !remoteIsNewer(row.updatedAt, existing.updatedAt)) continue;
-    const sources = loaded.catalog.sources
-      .filter((source) => source.spaceId === row.id)
-      .map((source) => shellSource(workspaceId, source));
-    await repo.importAccountSpace({
-      space: spaceRecord(workspaceId, row),
-      description: row.description,
-      sources,
-    });
-    changed = true;
-  }
 
-  for (const space of local) {
-    if (remoteIds.has(space.id)) continue;
-    changed = (await publishSpaceNow(space.id)) || changed;
+    rememberAccountSpaces(remoteIds);
+    settleSpaceSync(token, "synced");
+    if (changed) {
+      const { useMeetHint } = await import("../store");
+      useMeetHint.setState((state) => ({ spaceCatalogEpoch: state.spaceCatalogEpoch + 1 }));
+    }
+    return changed;
+  } catch (error) {
+    console.error("[spaces] sync failed:", error);
+    settleSpaceSync(token, "error");
+    return false;
   }
-  return changed;
 }

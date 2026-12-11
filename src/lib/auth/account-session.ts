@@ -9,6 +9,7 @@ import {
 } from "./account-boundary";
 import { authEnabled } from "./client";
 import { DEV_USER, useCurrentUserState } from "./use-current-user";
+import { clearAccountSpaces } from "../spaces/sync-status";
 
 const PROTECTED_PREFIXES = ["/home", "/app", "/create", "/context"] as const;
 
@@ -104,6 +105,7 @@ export function useAccountVaultReady(): { ready: boolean; accountId: string | nu
 
     if (!user) {
       if (currentAccountId() !== null) bindAccountId(null);
+      clearAccountSpaces();
       setVerifiedId(null);
       setVerifyError(false);
       setBindError(null);
@@ -115,6 +117,7 @@ export function useAccountVaultReady(): { ready: boolean; accountId: string | nu
       .then(({ resolveWorkspaceIdentity }) => resolveWorkspaceIdentity())
       .then(({ userId }) => {
         if (cancelled) return;
+        if (currentAccountId() !== userId) clearAccountSpaces();
         bindAccountId(userId);
         publishAccountEpoch(userId);
         setVerifiedId(userId);
@@ -122,11 +125,6 @@ export function useAccountVaultReady(): { ready: boolean; accountId: string | nu
         setBindError(null);
         void import("../spaces/account-sync")
           .then((sync) => sync.syncAccountSpaces())
-          .then(async (changed) => {
-            if (cancelled || !changed) return;
-            const { useMeetHint } = await import("../store");
-            useMeetHint.setState((state) => ({ spaceCatalogEpoch: state.spaceCatalogEpoch + 1 }));
-          })
           .catch(() => undefined);
       })
       .catch(() => {
