@@ -1399,6 +1399,82 @@
     margin-bottom: 12px;
   }
 
+  .dash-section-title {
+    min-width: 0;
+  }
+
+  .dash-section-title h2 {
+    margin: 0;
+  }
+
+  .dash-sync {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 2px 0 0;
+    color: var(--dash-muted);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .dash-sync[data-state="synced"] {
+    color: var(--dash-ok);
+  }
+
+  .dash-sync[data-state="error"] {
+    color: var(--dash-bad);
+  }
+
+  .dash-sync button {
+    min-height: 44px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    padding: 0 8px;
+    color: var(--dash-accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .dash-local-only {
+    margin-top: 20px;
+  }
+
+  .dash-local-only h3 {
+    margin: 0 0 8px;
+    color: var(--dash-muted);
+    font-size: 14px;
+    font-weight: 640;
+  }
+
+  .dash-row-local {
+    align-items: flex-start;
+  }
+
+  .dash-sync-space {
+    min-height: 44px;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    padding: 0 8px;
+    color: var(--dash-accent);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .dash-sync-space:disabled {
+    cursor: wait;
+    opacity: 0.7;
+  }
+
+  .dash-row-copy p.dash-local-error {
+    color: var(--dash-bad);
+  }
+
   .dash-spaces h2 {
     font-size: 18px;
     font-weight: 640;
@@ -2564,6 +2640,16 @@
     color: var(--dash-muted);
   }
 
+  .space-listed {
+    margin: 4px 0 8px;
+    padding: 0;
+    color: var(--dash-ink);
+    font-size: 14px;
+    font-weight: 600;
+    list-style: none;
+    text-align: center;
+  }
+
   .space-upload {
     width: 100%;
   }
@@ -2698,6 +2784,89 @@
     border: 1px solid var(--dash-line);
     border-radius: 12px;
     padding: 12px;
+  }
+
+  .space-meetings {
+    margin-top: 28px;
+  }
+
+  .space-meetings h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .space-meetings-wait,
+  .space-meetings-note {
+    margin: 8px 0 0;
+    color: var(--dash-muted);
+    font-size: 14px;
+  }
+
+  .space-meetings ul {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .space-meetings li > button {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    border: 1px solid var(--dash-line);
+    border-radius: 12px;
+    background: var(--dash-card);
+    padding: 10px 12px;
+    color: var(--dash-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .space-meetings li > button span {
+    font-weight: 600;
+  }
+
+  .space-meetings li > button small {
+    color: var(--dash-muted);
+    font-size: 13px;
+  }
+
+  .space-meeting-timeline {
+    margin: 8px 0 0;
+    padding: 0 0 0 18px;
+  }
+
+  .space-meeting-timeline > li {
+    margin: 0 0 12px;
+  }
+
+  .space-meeting-q {
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .space-meeting-timeline p {
+    margin: 4px 0 0;
+  }
+
+  .space-meeting-silence {
+    color: var(--dash-muted);
+  }
+
+  .space-meeting-cites {
+    margin: 4px 0 0;
+    padding: 0;
+    color: var(--dash-muted);
+    font-size: 13px;
+    list-style: none;
   }
 
   .space-source-head {

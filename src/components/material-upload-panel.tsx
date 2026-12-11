@@ -22,6 +22,10 @@ type MaterialUploadPanelProps = {
   testId?: string;
   /** Setup lists the real source actions. The default is the shared dropzone. */
   presentation?: "dropzone" | "sources" | "space" | "bar";
+  /** Button label on the space layout. Defaults to “Browse files”. */
+  filesAction?: string;
+  /** Button label on the space layout. Defaults to “Choose folder”. */
+  folderAction?: string;
 };
 
 export function MaterialUploadPanel({
@@ -34,6 +38,8 @@ export function MaterialUploadPanel({
   onFolderDrop,
   testId = "material-upload",
   presentation = "dropzone",
+  filesAction = "Browse files",
+  folderAction = "Choose folder",
 }: MaterialUploadPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -136,7 +142,7 @@ export function MaterialUploadPanel({
                   disabled={disabled || folderReading}
                   onClick={() => inputRef.current?.click()}
                 >
-                  Browse files
+                  {filesAction}
                 </button>
               </article>
               <article className="space-add-card">
@@ -150,7 +156,7 @@ export function MaterialUploadPanel({
                   disabled={disabled || folderReading}
                   onClick={onFolderClick}
                 >
-                  Choose folder
+                  {folderAction}
                 </button>
               </article>
             </div>
